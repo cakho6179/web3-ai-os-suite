@@ -1,0 +1,18 @@
+{
+  "name": "ai-native-os-suite",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev:crew:api": "pnpm --filter @hackathon/crew-os dev:api",
+    "dev:crew:web": "pnpm --filter @hackathon/crew-os dev:web",
+    "dev:forge:api": "pnpm --filter @hackathon/forge-os dev:api",
+    "dev:forge:web": "pnpm --filter @hackathon/forge-os dev:web",
+    "dev:intent:api": "pnpm --filter @hackathon/intent-os dev:api",
+    "dev:intent:web": "pnpm --filter @hackathon/intent-os dev:web",
+    "dev:portal": "pnpm --filter @hackathon/portal dev:web",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "build": "pnpm -r build"
+  }
+}
