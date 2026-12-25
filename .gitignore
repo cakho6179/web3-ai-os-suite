@@ -8,4 +8,5 @@ dist/
 coverage/
 .agents/
 skills-lock.json
+.worktrees/
 *.tsbuildinfo
