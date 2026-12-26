@@ -1,6 +1,6 @@
-import { useState } from "react";
-import { ArrowRight, Lock, ReceiptText, Zap } from "lucide-react";
-import type { AgentCard8004, X402EscrowRecord } from "@hackathon/web3-core";
+import { useEffect, useState } from "react";
+import { ArrowRight, Check, Copy, ExternalLink, Lock, ReceiptText, Zap } from "lucide-react";
+import type { AgentCard8004, EvmExecutionReceipt, X402EscrowRecord } from "@hackathon/web3-core";
 import type { ClientX402HandshakeResult } from "../client/api.js";
 import {
   decisionBadgeClass,
@@ -16,15 +16,61 @@ interface EscrowTabProps {
   escrows: X402EscrowRecord[];
   agents: AgentCard8004[];
   busy: boolean;
+  lastHandshake: ClientX402HandshakeResult | null;
   onX402Handshake: (agentId: string) => Promise<ClientX402HandshakeResult | null>;
+  onInspectReceipt: (receipt: EvmExecutionReceipt) => void;
 }
 
 const SPLIT_COLORS = ["#00d4ff", "#10b981", "#f5a623", "#60a5fa"];
 
-export function EscrowTab({ escrows, agents, busy, onX402Handshake }: EscrowTabProps) {
+function CopyMini({ value, label }: { value: string; label: string }) {
+  const [copied, setCopied] = useState(false);
+  const handle = async () => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1400);
+    } catch {
+      setCopied(false);
+    }
+  };
+  return (
+    <button
+      type="button"
+      className={`copy-btn ${copied ? "copied" : ""}`}
+      onClick={() => void handle()}
+      aria-label={`Copy ${label}`}
+    >
+      {copied ? <Check size={10} aria-hidden="true" /> : <Copy size={10} aria-hidden="true" />}
+      {copied ? "Copied" : "Copy"}
+    </button>
+  );
+}
+
+export function EscrowTab({
+  escrows,
+  agents,
+  busy,
+  lastHandshake,
+  onX402Handshake,
+  onInspectReceipt,
+}: EscrowTabProps) {
   const [selectedId, setSelectedId] = useState<string>(escrows[0]?.escrowId ?? "");
   const [handshakeAgentId, setHandshakeAgentId] = useState<string>(agents[0]?.id ?? "agent-alpha");
-  const [handshake, setHandshake] = useState<ClientX402HandshakeResult | null>(null);
+  const [handshake, setHandshake] = useState<ClientX402HandshakeResult | null>(lastHandshake);
+
+  useEffect(() => {
+    if (lastHandshake) {
+      setHandshake(lastHandshake);
+      setSelectedId(lastHandshake.escrow.escrowId);
+    }
+  }, [lastHandshake]);
+
+  useEffect(() => {
+    if (escrows.length > 0 && !escrows.some((e) => e.escrowId === selectedId)) {
+      setSelectedId(escrows[0]!.escrowId);
+    }
+  }, [escrows, selectedId]);
 
   const selected = escrows.find((e) => e.escrowId === selectedId) ?? escrows[0];
   const decodedHeader = selected ? decodeX402HeaderClient(selected.headerEncoded) : null;
@@ -103,7 +149,10 @@ export function EscrowTab({ escrows, agents, busy, onX402Handshake }: EscrowTabP
                   contract {shortAddr(handshake.invoice.escrowContract)}
                 </div>
                 <div className="field">
-                  <label>X-PAYMENT-REQUIRED Header</label>
+                  <div className="row between">
+                    <label>X-PAYMENT-REQUIRED Header</label>
+                    <CopyMini value={handshake.challengeHeader} label="X-PAYMENT-REQUIRED header" />
+                  </div>
                   <pre className="code-box code-wrap" style={{ maxHeight: 74, fontSize: "0.65rem" }}>
                     {handshake.challengeHeader}
                   </pre>
@@ -118,22 +167,39 @@ export function EscrowTab({ escrows, agents, busy, onX402Handshake }: EscrowTabP
                   </span>
                 </div>
                 <div className="field">
-                  <label>X-PAYMENT-RESPONSE Header</label>
+                  <div className="row between">
+                    <label>X-PAYMENT-RESPONSE Header</label>
+                    <CopyMini value={handshake.settlementHeader} label="X-PAYMENT-RESPONSE header" />
+                  </div>
                   <pre className="code-box code-wrap" style={{ maxHeight: 62, fontSize: "0.65rem" }}>
                     {handshake.settlementHeader}
                   </pre>
                 </div>
                 <div className="evm-receipt-list">
                   {handshake.evmReceipts.map((r, i) => (
-                    <div key={`${r.txHash}-${i}`} className="evm-receipt-item" style={{ padding: "5px 8px" }}>
+                    <button
+                      type="button"
+                      key={`${r.txHash}-${i}`}
+                      className={`evm-receipt-item clickable ${r.status === "REVERTED" ? "reverted" : ""}`}
+                      style={{ padding: "6px 8px" }}
+                      onClick={() => onInspectReceipt(r)}
+                      aria-label={`Inspect ${r.contractName}.${r.functionName} receipt`}
+                    >
                       <div className="row between">
                         <span>{r.contractName}.{r.functionName}</span>
-                        <span style={{ color: "var(--emerald)" }}>{r.status}</span>
+                        <span style={{ color: r.status === "REVERTED" ? "var(--crimson)" : "var(--emerald)" }}>
+                          {r.status}
+                        </span>
                       </div>
-                      <div className="muted" style={{ fontSize: "0.63rem" }}>
-                        tx {shortHex(r.txHash)} · blk #{r.blockNumber} · gas {Number(r.gasUsed).toLocaleString()}
+                      <div className="row between muted" style={{ fontSize: "0.63rem", marginTop: 2 }}>
+                        <span>
+                          tx {shortHex(r.txHash)} · blk #{r.blockNumber} · gas {Number(r.gasUsed).toLocaleString()}
+                        </span>
+                        <span className="inspect-hint">
+                          Inspect <ExternalLink size={9} aria-hidden="true" />
+                        </span>
                       </div>
-                    </div>
+                    </button>
                   ))}
                 </div>
               </div>
@@ -207,7 +273,10 @@ export function EscrowTab({ escrows, agents, busy, onX402Handshake }: EscrowTabP
             </div>
 
             <div className="field">
-              <label>Encoded Header (base64url)</label>
+              <div className="row between">
+                <label>Encoded Header (base64url)</label>
+                <CopyMini value={selected.headerEncoded} label="encoded X-PAYMENT header" />
+              </div>
               <pre className="code-box code-wrap" style={{ maxHeight: 100 }}>
                 {selected.headerEncoded}
               </pre>

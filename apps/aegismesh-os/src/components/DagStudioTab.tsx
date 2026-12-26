@@ -1,5 +1,14 @@
-import { useState, type FormEvent } from "react";
-import { AlertTriangle, Cpu, Play, Plus, ShieldAlert, ShieldCheck, Sparkles } from "lucide-react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import {
+  AlertTriangle,
+  Cpu,
+  ExternalLink,
+  Play,
+  Plus,
+  ShieldAlert,
+  ShieldCheck,
+  Sparkles,
+} from "lucide-react";
 import type {
   AiArchitectResponse,
   ComposableWorkflow,
@@ -9,7 +18,7 @@ import type {
   WorkflowRunMode,
   WorkflowRunRecord,
 } from "../shared/types.js";
-import type { AgentCard8004, PolicyRule7579 } from "@hackathon/web3-core";
+import type { AgentCard8004, EvmExecutionReceipt, PolicyRule7579 } from "@hackathon/web3-core";
 import { decisionBadgeClass, formatMicroUsdc, formatUsdc, shortAddr, shortHex } from "../client/format.js";
 import { DagCanvas } from "./DagCanvas.js";
 
@@ -20,9 +29,11 @@ interface DagStudioTabProps {
   runs: WorkflowRunRecord[];
   activeRun: WorkflowRunRecord | null;
   busy: boolean;
+  aiFocusToken?: number;
   onRunWorkflow: (workflowId: string, mode: WorkflowRunMode, policyId: string, verifierType: VerifierType) => Promise<void>;
   onCreateWorkflow: (input: CreateWorkflowInput) => Promise<void>;
   onAiArchitect: (prompt: string, policyId?: string) => Promise<AiArchitectResponse | null>;
+  onInspectReceipt: (receipt: EvmExecutionReceipt) => void;
 }
 
 const ARCHITECT_PRESETS = [
@@ -38,9 +49,11 @@ export function DagStudioTab({
   runs,
   activeRun,
   busy,
+  aiFocusToken,
   onRunWorkflow,
   onCreateWorkflow,
   onAiArchitect,
+  onInspectReceipt,
 }: DagStudioTabProps) {
   const [selectedWorkflowId, setSelectedWorkflowId] = useState<string>(workflows[0]?.id ?? "");
   const [selectedPolicyId, setSelectedPolicyId] = useState<string>(policies[0]?.id ?? "");
@@ -51,6 +64,26 @@ export function DagStudioTab({
   // AI Workflow Architect state
   const [aiPrompt, setAiPrompt] = useState("");
   const [lastAiResult, setLastAiResult] = useState<AiArchitectResponse | null>(null);
+  const aiInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (aiFocusToken && aiFocusToken > 0) {
+      aiInputRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      aiInputRef.current?.focus();
+    }
+  }, [aiFocusToken]);
+
+  useEffect(() => {
+    if (workflows.length > 0 && !workflows.some((w) => w.id === selectedWorkflowId)) {
+      setSelectedWorkflowId(workflows[0]!.id);
+    }
+  }, [workflows, selectedWorkflowId]);
+
+  useEffect(() => {
+    if (policies.length > 0 && !policies.some((p) => p.id === selectedPolicyId)) {
+      setSelectedPolicyId(policies[0]!.id);
+    }
+  }, [policies, selectedPolicyId]);
 
   // Create workflow form state
   const [wfName, setWfName] = useState("");
@@ -273,7 +306,9 @@ export function DagStudioTab({
             </div>
             <div className="row" style={{ flexWrap: "nowrap" }}>
               <input
+                ref={aiInputRef}
                 className="input"
+                aria-label="AI workflow architect prompt"
                 value={aiPrompt}
                 onChange={(e) => setAiPrompt(e.target.value)}
                 minLength={5}
@@ -565,9 +600,14 @@ export function DagStudioTab({
                 </div>
                 <div className="evm-receipt-list">
                   {latestRunForWf.evmReceipts.map((receipt, idx) => (
-                    <div
+                    <button
+                      type="button"
                       key={`${receipt.txHash}-${idx}`}
-                      className={`evm-receipt-item ${receipt.status === "REVERTED" ? "reverted" : ""}`}
+                      className={`evm-receipt-item clickable ${
+                        receipt.status === "REVERTED" ? "reverted" : ""
+                      }`}
+                      onClick={() => onInspectReceipt(receipt)}
+                      aria-label={`Inspect ${receipt.contractName}.${receipt.functionName} transaction receipt (${receipt.status})`}
                     >
                       <div className="row between">
                         <strong style={{ color: receipt.status === "REVERTED" ? "#fecaca" : "var(--ink)" }}>
@@ -583,12 +623,17 @@ export function DagStudioTab({
                             : "SUCCESS"}
                         </span>
                       </div>
-                      <div className="muted" style={{ marginTop: 4, fontSize: "0.65rem" }}>
-                        tx {shortHex(receipt.txHash)} · blk #{receipt.blockNumber} · gas{" "}
-                        {Number(receipt.gasUsed).toLocaleString()}
-                        {receipt.selector ? ` · sel ${receipt.selector}` : ""}
+                      <div className="row between muted" style={{ marginTop: 4, fontSize: "0.65rem" }}>
+                        <span>
+                          tx {shortHex(receipt.txHash)} · blk #{receipt.blockNumber} · gas{" "}
+                          {Number(receipt.gasUsed).toLocaleString()}
+                          {receipt.selector ? ` · sel ${receipt.selector}` : ""}
+                        </span>
+                        <span className="inspect-hint">
+                          Inspect <ExternalLink size={10} aria-hidden="true" />
+                        </span>
                       </div>
-                    </div>
+                    </button>
                   ))}
                 </div>
               </div>

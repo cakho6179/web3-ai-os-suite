@@ -1,6 +1,6 @@
-import { useState, type FormEvent } from "react";
-import { Check, KeyRound, ShieldOff, X } from "lucide-react";
-import type { PolicyRule7579 } from "@hackathon/web3-core";
+import { useEffect, useState, type FormEvent } from "react";
+import { Check, ExternalLink, KeyRound, ShieldOff, X } from "lucide-react";
+import type { EvmExecutionReceipt, PolicyRule7579 } from "@hackathon/web3-core";
 import type { EscalationApproval, PatchPolicyInput, SessionGrant7715 } from "../shared/types.js";
 import { decisionBadgeClass, formatTime, formatUsdc, shortAddr, shortHex } from "../client/format.js";
 
@@ -12,6 +12,7 @@ interface PolicyFirewallTabProps {
   onPatchPolicy: (policyId: string, patch: PatchPolicyInput) => Promise<void>;
   onRevokeSession: (sessionId: string) => Promise<void>;
   onDecideApproval: (approvalId: string, decision: "approve" | "reject") => Promise<void>;
+  onInspectReceipt: (receipt: EvmExecutionReceipt) => void;
 }
 
 export function PolicyFirewallTab({
@@ -22,6 +23,7 @@ export function PolicyFirewallTab({
   onPatchPolicy,
   onRevokeSession,
   onDecideApproval,
+  onInspectReceipt,
 }: PolicyFirewallTabProps) {
   const [editingId, setEditingId] = useState<string>(policies[0]?.id ?? "");
   const policy = policies.find((p) => p.id === editingId) ?? policies[0];
@@ -32,6 +34,12 @@ export function PolicyFirewallTab({
   const [maxDrawdown, setMaxDrawdown] = useState(String(policy?.maxDrawdownBps ?? 200));
   const [threshold, setThreshold] = useState(String(policy?.humanApprovalThresholdUsdc ?? 250));
   const [selectorsText, setSelectorsText] = useState((policy?.allowedSelectors ?? []).join(", "));
+
+  useEffect(() => {
+    if (policies.length > 0 && !policies.some((p) => p.id === editingId)) {
+      setEditingId(policies[0]!.id);
+    }
+  }, [policies, editingId]);
 
   const selectPolicy = (p: PolicyRule7579) => {
     setEditingId(p.id);
@@ -208,13 +216,25 @@ export function PolicyFirewallTab({
                   <span className="muted mono" style={{ fontSize: "0.67rem" }}>
                     Expires: {formatTime(s.expiresAt)}
                   </span>
-                  <button
-                    className="btn btn-crimson btn-sm"
-                    disabled={busy || s.status === "revoked"}
-                    onClick={() => onRevokeSession(s.id)}
-                  >
-                    <ShieldOff size={13} /> {s.status === "revoked" ? "Revoked" : "Kill Switch"}
-                  </button>
+                  <div className="row" style={{ gap: 6 }}>
+                    {s.revokeEvmReceipt && (
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={() => onInspectReceipt(s.revokeEvmReceipt!)}
+                      >
+                        Revoke Tx <ExternalLink size={11} aria-hidden="true" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="btn btn-crimson btn-sm"
+                      disabled={busy || s.status === "revoked"}
+                      onClick={() => onRevokeSession(s.id)}
+                    >
+                      <ShieldOff size={13} /> {s.status === "revoked" ? "Revoked" : "Kill Switch"}
+                    </button>
+                  </div>
                 </div>
               </div>
             ))}
