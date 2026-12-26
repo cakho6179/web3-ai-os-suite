@@ -1,17 +1,33 @@
-import { AlertTriangle, CheckCircle2, Layers, ShieldAlert } from "lucide-react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Layers,
+  RefreshCw,
+  ShieldAlert,
+} from "lucide-react";
 import type { VaultGuardrailConfig } from "@hackathon/web3-core";
-import type { HydratedVaultView } from "../shared/types.js";
-import { fmtPct, fmtUsd, shortHex } from "../client/format.js";
+import type { HydratedVaultView, LiveYieldSyncReport } from "../shared/types.js";
+import { fmtPct, fmtTime, fmtUsd, shortHex } from "../client/format.js";
 
 interface Props {
   vault: HydratedVaultView;
   guardrails: VaultGuardrailConfig;
+  lastYieldSync: LiveYieldSyncReport | null;
+  busy: boolean;
+  onSyncYields: () => Promise<void>;
   onGoStress: () => void;
 }
 
 const BAR_COLORS = ["#0f2537", "#1d4ed8", "#335c81", "#b45309", "#047857", "#64748b"];
 
-export function VaultAllocationTab({ vault, guardrails, onGoStress }: Props) {
+export function VaultAllocationTab({
+  vault,
+  guardrails,
+  lastYieldSync,
+  busy,
+  onSyncYields,
+  onGoStress,
+}: Props) {
   const { metrics } = vault;
   const liquidityBelowFloor = metrics.instantLiquidityPct < guardrails.minInstantLiquidityPct;
   const collateralAboveCap = metrics.maxSingleCollateralPct > guardrails.maxSingleCollateralPct;
@@ -20,6 +36,9 @@ export function VaultAllocationTab({ vault, guardrails, onGoStress }: Props) {
     .reduce((sum, m) => sum + m.allocatedUsd, 0);
   const depegPct =
     metrics.totalAssetsUsd > 0 ? (depegExposureUsd / metrics.totalAssetsUsd) * 100 : 0;
+
+  const syncSource = lastYieldSync?.source ?? vault.lastLiveYieldSyncSource;
+  const syncTime = lastYieldSync?.checkedAt ?? vault.lastLiveYieldSyncAt;
 
   return (
     <div className="stack-md">
@@ -32,11 +51,37 @@ export function VaultAllocationTab({ vault, guardrails, onGoStress }: Props) {
             {vault.timelockSeconds / 3600}h timelock
           </p>
         </div>
-        <button className="btn btn-primary" onClick={onGoStress}>
-          <ShieldAlert size={14} />
-          Run Black-Swan Stress Test
-        </button>
+        <div className="row-wrap">
+          <button className="btn" disabled={busy} onClick={() => void onSyncYields()}>
+            <RefreshCw size={14} />
+            Sync Live DeFiLlama Yields
+          </button>
+          <button className="btn btn-primary" onClick={onGoStress}>
+            <ShieldAlert size={14} />
+            Run Black-Swan Stress Test
+          </button>
+        </div>
       </div>
+
+      {syncSource && (
+        <div className="evm-strip" style={{ borderLeft: `3px solid ${syncSource === "live-defillama" ? "var(--emerald)" : "var(--amber)"}` }}>
+          <div className="row-wrap">
+            <span className={`pill ${syncSource === "live-defillama" ? "pill-emerald" : "pill-amber"}`}>
+              {syncSource === "live-defillama" ? "LIVE DEFILLAMA" : "CACHED FALLBACK"}
+            </span>
+            <span style={{ fontSize: 12 }}>
+              Benchmark APY curve synced{" "}
+              {syncTime ? `at ${fmtTime(syncTime)}` : "recently"}
+              {lastYieldSync ? ` · ${lastYieldSync.matchedPoolsCount} live pool match(es)` : ""}
+            </span>
+          </div>
+          {lastYieldSync?.note && (
+            <span className="mono" style={{ fontSize: 11, color: "var(--muted)" }}>
+              {lastYieldSync.note}
+            </span>
+          )}
+        </div>
+      )}
 
       {/* KPI Strip */}
       <div className="kpi-strip">
@@ -121,6 +166,12 @@ export function VaultAllocationTab({ vault, guardrails, onGoStress }: Props) {
                           {m.protocol} · {m.chain}
                           {m.lastActionNote ? ` — ${m.lastActionNote}` : ""}
                         </div>
+                        {m.liveYieldSource && (
+                          <div style={{ fontSize: 10.5, color: m.liveYieldSource === "live-defillama" ? "var(--emerald)" : "var(--amber)" }}>
+                            [{m.liveYieldSource}] bench {fmtPct(m.benchmarkApyPct ?? m.apyPct, 2)}
+                            {m.liveYieldPool ? ` · ${m.liveYieldPool}` : ""}
+                          </div>
+                        )}
                       </td>
                       <td>
                         <span
@@ -150,7 +201,7 @@ export function VaultAllocationTab({ vault, guardrails, onGoStress }: Props) {
                       </td>
                       <td className="num-col">{fmtPct(m.lltvPct, 1)}</td>
                       <td className="num-col" style={{ color: "var(--emerald)" }}>
-                        {fmtPct(m.apyPct, 1)}
+                        {fmtPct(m.apyPct, 2)}
                       </td>
                       <td>
                         {m.supplyCapUsd === 0 && m.allocatedUsd === 0 ? (
@@ -238,7 +289,6 @@ export function VaultAllocationTab({ vault, guardrails, onGoStress }: Props) {
               aria-label="Collateral concentration bar chart"
               style={{ display: "block" }}
             >
-              {/* Cap reference line */}
               {(() => {
                 const maxScale = Math.max(40, guardrails.maxSingleCollateralPct + 10);
                 const capX = 95 + (guardrails.maxSingleCollateralPct / maxScale) * 215;

@@ -27,6 +27,118 @@ export type ProposalStatus =
 
 export type TimelockStatus = "PENDING_TIMELOCK" | "ACCEPTED";
 
+export type YieldSyncSource = "live-defillama" | "cached-fallback";
+
+export interface EvmTxReceipt {
+  status: "SUCCESS" | "REVERTED";
+  contractName: string;
+  contractAddress: AddressHex;
+  caller: AddressHex;
+  functionName: string;
+  selector: `0x${string}`;
+  calldata: `0x${string}`;
+  txHash: `0x${string}`;
+  blockNumber: number;
+  blockTimestamp: number;
+  gasUsed: string;
+  staticCall: boolean;
+  returnData?: unknown;
+  decodedError?: string;
+  decodedErrorArgs?: string[];
+  events: Array<{
+    eventName: string;
+    args: Record<string, string>;
+    address: AddressHex;
+  }>;
+}
+
+export interface EvmMarketSnapshot {
+  marketId: string;
+  marketKey: `0x${string}`;
+  supplyCapUsd: number;
+  allocatedUsd: number;
+  pendingCapUsd: number;
+  pendingCapValidAt: number;
+  active: boolean;
+}
+
+export interface CuratorEvmStatus {
+  engine: "@ethereumjs/vm";
+  hardfork: string;
+  deployedAddress: AddressHex;
+  blockNumber: number;
+  blockTimestamp: number;
+  txCount: number;
+  totalGasUsed: string;
+  timelockSeconds: number;
+  minInstantLiquidityBps: number;
+  markets: EvmMarketSnapshot[];
+  anchoredProofsCount: number;
+  anchoredProofHashes: Array<{
+    proofHash: `0x${string}`;
+    stressScenarioHash: `0x${string}`;
+  }>;
+}
+
+export interface LiveYieldMarketUpdate {
+  marketId: string;
+  label: string;
+  previousApyPct: number;
+  updatedApyPct: number;
+  benchmarkApyPct: number;
+  source: YieldSyncSource;
+  matchedPool?: string;
+  tvlUsd?: number;
+}
+
+export interface LiveYieldSyncReport {
+  source: YieldSyncSource;
+  checkedAt: string;
+  matchedPoolsCount: number;
+  updatedMarkets: LiveYieldMarketUpdate[];
+  note?: string;
+}
+
+export interface LpRiskMemo {
+  proofId: string;
+  mode: "live" | "deterministic-fallback";
+  provider: "gemini" | "openai" | "local-engine";
+  summary: string;
+  riskFindings: string[];
+  actionsTaken: string[];
+  cryptographicAttestation: string;
+  nextMonitoringTriggers: string[];
+  generatedAt: string;
+  note?: string;
+}
+
+export interface CrossOsPeerCheck {
+  service: "sentineltwin-os" | "aegismesh-os";
+  url: string;
+  reachable: boolean;
+  approved: boolean;
+  httpStatus?: number;
+  latencyMs: number;
+  summary: string;
+  error?: string;
+  raw?: unknown;
+}
+
+export interface CrossOsVerificationReport {
+  proposalId: string;
+  overallApproved: boolean;
+  sentinelCheck: CrossOsPeerCheck;
+  aegisCheck: CrossOsPeerCheck;
+  checkedAt: string;
+}
+
+export interface ProofCoSigner {
+  signer: AddressHex;
+  signature: `0x${string}`;
+  signedAt: string;
+  verified: true;
+}
+
 export interface DistributorFeeSplit {
   id: string;
   party: "Curator" | "Distributor Fintech" | "Protocol";
@@ -43,6 +155,10 @@ export interface VaultMarket extends VaultMarketInput {
   pendingCapUsd?: number;
   pendingCapValidAt?: string;
   lastActionNote?: string;
+  benchmarkApyPct?: number;
+  liveYieldSource?: YieldSyncSource;
+  liveYieldPool?: string;
+  liveYieldUpdatedAt?: string;
 }
 
 export interface CuratedVault {
@@ -68,6 +184,8 @@ export interface CuratedVault {
   markets: VaultMarket[];
   feeSplits: DistributorFeeSplit[];
   lastRebalancedAt?: string;
+  lastLiveYieldSyncAt?: string;
+  lastLiveYieldSyncSource?: YieldSyncSource;
 }
 
 export interface VaultAccountingMetrics {
@@ -166,6 +284,8 @@ export interface RebalanceProposal {
   apyDeltaPct: number;
   guardrailCheck: VaultGuardrailCheck;
   encodedCalls: EncodedCallStep[];
+  evmReceipts?: EvmTxReceipt[];
+  crossOsVerification?: CrossOsVerificationReport;
   proofId?: string;
   timelockId?: string;
   createdAt: string;
@@ -188,6 +308,9 @@ export interface TimelockQueueEntry {
   acceptedAt?: string;
   submitCall: EncodedCallStep;
   acceptCall?: EncodedCallStep;
+  evmSubmitReceipt?: EvmTxReceipt;
+  evmAcceptReceipt?: EvmTxReceipt;
+  lastRevertReceipt?: EvmTxReceipt;
 }
 
 export interface LpRiskProofCard {
@@ -207,6 +330,10 @@ export interface LpRiskProofCard {
   maxCollateralAfterPct: number;
   stressScenarioHash: `0x${string}`;
   anchorCall?: EncodedCallStep;
+  evmAnchorReceipt?: EvmTxReceipt;
+  evmAnchoredOnChain?: boolean;
+  memo?: LpRiskMemo;
+  coSigners?: ProofCoSigner[];
   envelope: Eip712SignatureEnvelope;
   createdAt: string;
 }

@@ -7,11 +7,18 @@ import type {
 } from "@hackathon/core";
 import type {
   CompiledContractArtifact,
+  LiveRpcSnapshot,
   VaultGuardrailConfig,
 } from "@hackathon/web3-core";
 import type {
+  CrossOsVerificationReport,
+  CuratorEvmStatus,
+  EvmTxReceipt,
   HydratedCuratorState,
+  LiveYieldSyncReport,
+  LpRiskMemo,
   LpRiskProofCard,
+  ProofCoSigner,
   RebalanceProposal,
   RiskAgentAlert,
   StressScenarioRecord,
@@ -59,12 +66,24 @@ export const curatorApi = {
 
   getState: () => request<HydratedCuratorState>("/api/state"),
 
+  getEvmStatus: () => request<CuratorEvmStatus>("/api/evm/status"),
+
+  getLiveNetwork: () => request<LiveRpcSnapshot>("/api/network/live"),
+
   getContracts: () =>
     request<{
       contracts: CompiledContractArtifact[];
       totalCompiled: number;
       totalErrors: number;
     }>("/api/contracts"),
+
+  syncLiveYields: () =>
+    request<{
+      report: LiveYieldSyncReport;
+      state: HydratedCuratorState;
+    }>("/api/markets/sync-live", {
+      method: "POST",
+    }),
 
   runStressTest: (input: {
     vaultId: string;
@@ -111,23 +130,34 @@ export const curatorApi = {
       body: JSON.stringify(input),
     }),
 
+  crossVerifyProposal: (id: string) =>
+    request<{
+      report: CrossOsVerificationReport;
+      state: HydratedCuratorState;
+    }>(`/api/proposals/${encodeURIComponent(id)}/cross-verify`, {
+      method: "POST",
+    }),
+
   executeProposal: (id: string) =>
     request<{
       proposal: RebalanceProposal;
       timelock: TimelockQueueEntry | null;
       proof: LpRiskProofCard | null;
+      evmReceipts?: EvmTxReceipt[];
       state: HydratedCuratorState;
     }>(`/api/proposals/${encodeURIComponent(id)}/execute`, {
       method: "POST",
     }),
 
-  acceptTimelock: (id: string) =>
+  acceptTimelock: (id: string, advanceEvmClock = true) =>
     request<{
       timelock: TimelockQueueEntry;
       proposal: RebalanceProposal | null;
+      receipt?: EvmTxReceipt;
       state: HydratedCuratorState;
     }>(`/api/timelocks/${encodeURIComponent(id)}/accept`, {
       method: "POST",
+      body: JSON.stringify({ advanceEvmClock }),
     }),
 
   updateGuardrails: (patch: Partial<VaultGuardrailConfig>) =>
@@ -145,12 +175,31 @@ export const curatorApi = {
     request<{
       proofId: string;
       valid: boolean;
+      evmAnchoredVerified?: boolean;
       signer: string;
       signerRole: string;
       payloadHash: string;
       verifiedAt: string;
     }>(`/api/proofs/${encodeURIComponent(id)}/verify`, {
       method: "POST",
+    }),
+
+  generateProofMemo: (id: string) =>
+    request<{
+      memo: LpRiskMemo;
+      state: HydratedCuratorState;
+    }>(`/api/proofs/${encodeURIComponent(id)}/memo`, {
+      method: "POST",
+    }),
+
+  coSignProof: (id: string, input: { signer: string; signature: string }) =>
+    request<{
+      proofId: string;
+      coSigner: ProofCoSigner;
+      state: HydratedCuratorState;
+    }>(`/api/proofs/${encodeURIComponent(id)}/cosign`, {
+      method: "POST",
+      body: JSON.stringify(input),
     }),
 
   getAudit: () =>
