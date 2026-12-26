@@ -4,13 +4,17 @@ import { createApp } from "../src/server/app.js";
 import { applyShockToTwin } from "../src/engine/digitalTwin.js";
 import { runBenignReplayBenchmark } from "../src/engine/invariantCompiler.js";
 import { createSeedState } from "../src/server/seed.js";
+import { SAMPLE_CLEAN_SOLIDITY, SAMPLE_VULNERABLE_SOLIDITY } from "../src/shared/presets.js";
 import type {
   AuditExportResponse,
   ContractsApiPayload,
+  CrossOsVerifyTxResult,
   EmergencyPlaybook,
   ExploitFinding,
   RedTeamAttackRun,
+  SentinelEvmStatus,
   SentinelTwinState,
+  SolidityAnalysisReport,
   SynthesizedInvariant,
   UpgradeClearanceCertificate,
   UpgradeProposal,
@@ -424,5 +428,239 @@ describe("SentinelTwin OS — Closed-Loop Digital Twin, Red-Team & Firewall Suit
     });
     const rearmed = await app.request("/api/playbooks/pb-revoke-cap/execute", { method: "POST" });
     expect(rearmed.status).toBe(200);
+  });
+
+  it("21. Real embedded EVM returns InvariantViolated hard-revert receipts on guarded re-attack", async () => {
+    const app = createApp({ dataDir: ":memory:" });
+    const run1 = await jsonOf<{ findings: ExploitFinding[] }>(
+      await app.request("/api/redteam/run", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ agentIds: ["flash_loan_arb"] }),
+      })
+    );
+    const findingId = run1.data!.findings[0]!.id;
+
+    await app.request("/api/invariants/synthesize", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ findingId, enforcementMode: "HARD_REVERT" }),
+    });
+
+    const run2 = await jsonOf<{ run: RedTeamAttackRun; findings: ExploitFinding[] }>(
+      await app.request("/api/redteam/run", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ agentIds: ["flash_loan_arb"] }),
+      })
+    );
+    expect(run2.data!.run.evmRevertCount).toBeGreaterThanOrEqual(1);
+    expect(BigInt(run2.data!.run.evmTotalGasUsed ?? "0")).toBeGreaterThan(0n);
+    const receipt = run2.data!.findings[0]!.evmReceipt;
+    expect(receipt).toBeDefined();
+    expect(receipt!.status).toBe("REVERTED");
+    expect(receipt!.decodedError).toBe("InvariantViolated");
+    expect(receipt!.txHash).toMatch(/^0x[0-9a-f]{64}$/);
+  });
+
+  it("22. Playbook execution sets on-chain emergencyPause and GET /api/evm/status reads paused === true", async () => {
+    const app = createApp({ dataDir: ":memory:" });
+    const before = await jsonOf<SentinelEvmStatus>(await app.request("/api/evm/status"));
+    expect(before.ok).toBe(true);
+    expect(before.data!.config.paused).toBe(false);
+
+    const exec = await app.request("/api/playbooks/pb-pause-rescue/execute", { method: "POST" });
+    expect(exec.status).toBe(200);
+    const execBody = await jsonOf<{ playbook: EmergencyPlaybook; onChainPaused: boolean }>(exec);
+    expect(execBody.data!.onChainPaused).toBe(true);
+    expect(execBody.data!.playbook.onChainPaused).toBe(true);
+    expect(execBody.data!.playbook.evmReceipt?.status).toBe("SUCCESS");
+
+    const after = await jsonOf<SentinelEvmStatus>(await app.request("/api/evm/status"));
+    expect(after.data!.config.paused).toBe(true);
+  });
+
+  it("23. POST /api/analyze/solidity compiles vulnerable demo with solc and detects critical flaws", async () => {
+    const app = createApp({ dataDir: ":memory:" });
+    const res = await app.request("/api/analyze/solidity", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        contractName: "VulnerableVaultDemo",
+        source: SAMPLE_VULNERABLE_SOLIDITY,
+      }),
+    });
+    expect(res.status).toBe(200);
+    const body = await jsonOf<SolidityAnalysisReport>(res);
+    expect(body.ok).toBe(true);
+    const report = body.data!;
+    expect(report.compileErrors).toEqual([]);
+    expect(report.bytecodeSizeBytes).toBeGreaterThan(200);
+    expect(report.riskScore).toBeGreaterThanOrEqual(60);
+    const ids = report.findings.map((f) => f.id);
+    expect(ids).toContain("SOL-TX-ORIGIN");
+    expect(ids).toContain("SOL-DELEGATECALL");
+    expect(ids).toContain("SOL-SELFDESTRUCT");
+    expect(ids.some((id) => id.startsWith("SOL-CEI-"))).toBe(true);
+  });
+
+  it("24. POST /api/analyze/solidity compiles clean guarded vault with zero findings and riskScore 0", async () => {
+    const app = createApp({ dataDir: ":memory:" });
+    const res = await app.request("/api/analyze/solidity", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        contractName: "CleanGuardedVault",
+        source: SAMPLE_CLEAN_SOLIDITY,
+      }),
+    });
+    expect(res.status).toBe(200);
+    const body = await jsonOf<SolidityAnalysisReport>(res);
+    expect(body.ok).toBe(true);
+    expect(body.data!.compileErrors).toEqual([]);
+    expect(body.data!.bytecodeSizeBytes).toBeGreaterThan(200);
+    expect(body.data!.findings).toHaveLength(0);
+    expect(body.data!.riskScore).toBe(0);
+  });
+
+  it("25. Cross-OS POST /api/cross-os/verify-tx approves safe tx and blocks excessive drain under HARD_REVERT", async () => {
+    const app = createApp({ dataDir: ":memory:" });
+
+    // Arm HARD_REVERT rule via synthesize
+    const run1 = await jsonOf<{ findings: ExploitFinding[] }>(
+      await app.request("/api/redteam/run", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ agentIds: ["flash_loan_arb"] }),
+      })
+    );
+    await app.request("/api/invariants/synthesize", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        findingId: run1.data!.findings[0]!.id,
+        enforcementMode: "HARD_REVERT",
+      }),
+    });
+
+    // Safe tx: 1% outflow, 20bps oracle dev, 130% collateral ratio
+    const safeRes = await app.request("/api/cross-os/verify-tx", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        originOs: "aegismesh-os",
+        tvlUsd: 100_000_000,
+        outflowUsd: 1_000_000,
+        oracleDeviationBps: 20,
+        postCollateralRatioBps: 13000,
+      }),
+    });
+    expect(safeRes.status).toBe(200);
+    const safeBody = await jsonOf<CrossOsVerifyTxResult>(safeRes);
+    expect(safeBody.data!.safe).toBe(true);
+    expect(safeBody.data!.blocked).toBe(false);
+    expect(safeBody.data!.evmReceipt.status).toBe("SUCCESS");
+
+    // Dangerous tx: 40% outflow triggers InvariantViolated revert
+    const badRes = await app.request("/api/cross-os/verify-tx", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        originOs: "aegismesh-os",
+        tvlUsd: 100_000_000,
+        outflowUsd: 40_000_000,
+        oracleDeviationBps: 450,
+        postCollateralRatioBps: 9800,
+      }),
+    });
+    expect(badRes.status).toBe(200);
+    const badBody = await jsonOf<CrossOsVerifyTxResult>(badRes);
+    expect(badBody.data!.safe).toBe(false);
+    expect(badBody.data!.blocked).toBe(true);
+    expect(badBody.data!.evmReceipt.status).toBe("REVERTED");
+  });
+
+  it("26. GET /api/evm/status reports live Cancun EVM deployment snapshot", async () => {
+    const app = createApp({ dataDir: ":memory:" });
+    const res = await app.request("/api/evm/status");
+    expect(res.status).toBe(200);
+    const body = await jsonOf<SentinelEvmStatus>(res);
+    expect(body.ok).toBe(true);
+    expect(body.data!.hookAddress).toMatch(/^0x[0-9a-fA-F]{40}$/);
+    expect(body.data!.policyGuardAddress).toMatch(/^0x[0-9a-fA-F]{40}$/);
+    expect(body.data!.guardianAddress).toMatch(/^0x[0-9a-fA-F]{40}$/);
+    expect(typeof body.data!.blockNumber).toBe("number");
+    expect(body.data!.config.enforcementModeLabel).toMatch(/SHADOW|RATE_LIMIT|HARD_REVERT/);
+  });
+
+  it("27. GET /api/openapi.json serves valid OpenAPI 3.1.0 specification", async () => {
+    const app = createApp({ dataDir: ":memory:" });
+    const res = await app.request("/api/openapi.json");
+    expect(res.status).toBe(200);
+    const spec = (await res.json()) as {
+      openapi: string;
+      info: { title: string; version: string };
+      paths: Record<string, unknown>;
+    };
+    expect(spec.openapi).toBe("3.1.0");
+    expect(spec.info.title).toContain("SentinelTwin");
+    expect(spec.paths["/api/evm/status"]).toBeDefined();
+    expect(spec.paths["/api/analyze/solidity"]).toBeDefined();
+    expect(spec.paths["/api/cross-os/verify-tx"]).toBeDefined();
+  });
+
+  it("28. API_KEY middleware guards mutating routes with 401 and accepts x-api-key", async () => {
+    const app = createApp({ dataDir: ":memory:", apiKey: "sentinel-secret-123" });
+
+    // Read-only health check remains open
+    const health = await app.request("/api/health");
+    expect(health.status).toBe(200);
+
+    // Mutating route without key -> 401
+    const unauth = await app.request("/api/twin/shock", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ shock: "oracle_stale" }),
+    });
+    expect(unauth.status).toBe(401);
+
+    // Mutating route with valid x-api-key -> 200
+    const auth = await app.request("/api/twin/shock", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-api-key": "sentinel-secret-123",
+      },
+      body: JSON.stringify({ shock: "oracle_stale" }),
+    });
+    expect(auth.status).toBe(200);
+
+    // Mutating route with wrong Bearer key -> 401
+    const wrong = await app.request("/api/twin/shock", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer wrong-key",
+      },
+      body: JSON.stringify({ shock: "none" }),
+    });
+    expect(wrong.status).toBe(401);
+  });
+
+  it("29. POST /api/analyze/solidity reports compile errors cleanly for invalid Solidity", async () => {
+    const app = createApp({ dataDir: ":memory:" });
+    const res = await app.request("/api/analyze/solidity", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        contractName: "BrokenDemo",
+        source: "pragma solidity ^0.8.28; contract BrokenDemo { uint256 x = ; }",
+      }),
+    });
+    expect(res.status).toBe(200);
+    const body = await jsonOf<SolidityAnalysisReport>(res);
+    expect(body.ok).toBe(true);
+    expect(body.data!.compileErrors.length).toBeGreaterThan(0);
+    expect(body.data!.riskScore).toBeGreaterThanOrEqual(35);
   });
 });

@@ -1,15 +1,21 @@
 import type { ApiResponse, AuditEntry, AuditVerificationResult, SystemHealth } from "@hackathon/core";
 import type {
   AuditExportResponse,
+  BytecodeInspectionReport,
   ContractsApiPayload,
+  CrossOsVerifyTxResult,
   DigitalTwinState,
   EmergencyPlaybook,
   EnforcementMode,
+  EvmExecutionReceipt,
   ExploitFinding,
+  LiveRpcSnapshot,
   RedTeamAgentId,
   RedTeamAttackRun,
+  SentinelEvmStatus,
   SentinelTwinState,
   ShockType,
+  SolidityAnalysisReport,
   SynthesizedInvariant,
   UpgradeClearanceCertificate,
   UpgradeProposal,
@@ -31,38 +37,55 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 export const sentinelApi = {
-  getHealth: () => requestJson<SystemHealth & { contractsCompiled: number }>("/api/health"),
+  getHealth: () =>
+    requestJson<
+      SystemHealth & {
+        contractsCompiled: number;
+        evmBlockNumber?: number;
+        evmHookAddress?: string;
+        evmPaused?: boolean;
+      }
+    >("/api/health"),
   getState: () => requestJson<SentinelTwinState>("/api/state"),
   getContracts: () => requestJson<ContractsApiPayload>("/api/contracts"),
+  getEvmStatus: () => requestJson<SentinelEvmStatus>("/api/evm/status"),
+  getLiveNetwork: (rpcUrl?: string) =>
+    requestJson<LiveRpcSnapshot>(
+      rpcUrl ? `/api/network/live?rpcUrl=${encodeURIComponent(rpcUrl)}` : "/api/network/live"
+    ),
   applyShock: (shock: ShockType) =>
     requestJson<{ twin: DigitalTwinState; state: SentinelTwinState }>("/api/twin/shock", {
       method: "POST",
       body: JSON.stringify({ shock }),
     }),
   runRedTeam: (agentIds?: RedTeamAgentId[]) =>
-    requestJson<{ run: RedTeamAttackRun; findings: ExploitFinding[]; state: SentinelTwinState }>(
-      "/api/redteam/run",
-      {
-        method: "POST",
-        body: JSON.stringify(agentIds ? { agentIds } : {}),
-      }
-    ),
+    requestJson<{
+      run: RedTeamAttackRun;
+      findings: ExploitFinding[];
+      evmReceipts: EvmExecutionReceipt[];
+      state: SentinelTwinState;
+    }>("/api/redteam/run", {
+      method: "POST",
+      body: JSON.stringify(agentIds ? { agentIds } : {}),
+    }),
   synthesizeInvariant: (findingId: string, enforcementMode: EnforcementMode = "HARD_REVERT") =>
-    requestJson<{ invariant: SynthesizedInvariant; state: SentinelTwinState }>(
-      "/api/invariants/synthesize",
-      {
-        method: "POST",
-        body: JSON.stringify({ findingId, enforcementMode }),
-      }
-    ),
+    requestJson<{
+      invariant: SynthesizedInvariant;
+      evmReceipts: EvmExecutionReceipt[];
+      state: SentinelTwinState;
+    }>("/api/invariants/synthesize", {
+      method: "POST",
+      body: JSON.stringify({ findingId, enforcementMode }),
+    }),
   patchInvariant: (id: string, patch: { enforcementMode?: EnforcementMode; active?: boolean }) =>
-    requestJson<{ invariant: SynthesizedInvariant; state: SentinelTwinState }>(
-      `/api/invariants/${encodeURIComponent(id)}`,
-      {
-        method: "PATCH",
-        body: JSON.stringify(patch),
-      }
-    ),
+    requestJson<{
+      invariant: SynthesizedInvariant;
+      evmReceipts: EvmExecutionReceipt[];
+      state: SentinelTwinState;
+    }>(`/api/invariants/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify(patch),
+    }),
   evaluateUpgrade: (id: string) =>
     requestJson<{
       upgrade: UpgradeProposal;
@@ -72,12 +95,37 @@ export const sentinelApi = {
       method: "POST",
     }),
   executePlaybook: (id: string) =>
-    requestJson<{ playbook: EmergencyPlaybook; state: SentinelTwinState }>(
-      `/api/playbooks/${encodeURIComponent(id)}/execute`,
-      {
-        method: "POST",
-      }
-    ),
+    requestJson<{
+      playbook: EmergencyPlaybook;
+      evmReceipt: EvmExecutionReceipt;
+      evmReceipts: EvmExecutionReceipt[];
+      onChainPaused: boolean;
+      state: SentinelTwinState;
+    }>(`/api/playbooks/${encodeURIComponent(id)}/execute`, {
+      method: "POST",
+    }),
+  analyzeSolidity: (contractName: string, source: string) =>
+    requestJson<SolidityAnalysisReport>("/api/analyze/solidity", {
+      method: "POST",
+      body: JSON.stringify({ contractName, source }),
+    }),
+  analyzeAddress: (address: string, rpcUrl?: string) =>
+    requestJson<BytecodeInspectionReport>("/api/analyze/address", {
+      method: "POST",
+      body: JSON.stringify(rpcUrl ? { address, rpcUrl } : { address }),
+    }),
+  verifyCrossOsTx: (payload: {
+    originOs: string;
+    target?: string;
+    tvlUsd: number;
+    outflowUsd: number;
+    oracleDeviationBps?: number;
+    postCollateralRatioBps?: number;
+  }) =>
+    requestJson<CrossOsVerifyTxResult>("/api/cross-os/verify-tx", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
   getAudit: (limit = 40) =>
     requestJson<{ verification: AuditVerificationResult; entries: AuditEntry[] }>(
       `/api/audit?limit=${limit}`

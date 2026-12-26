@@ -261,6 +261,20 @@ export function InvariantCompilerTab({
                         Rule ID (bytes32): {shortHex(activeRule.ruleIdBytes32)} · Custom Error:{" "}
                         <span style={{ color: "var(--red)" }}>{activeRule.customErrorSignature}</span>
                       </div>
+                      {activeRule.evmReceipts && activeRule.evmReceipts.length > 0 && (
+                        <div
+                          className="panel-raised mono"
+                          style={{ fontSize: 10.5, borderColor: "rgba(16,185,129,0.45)", color: "var(--emerald)" }}
+                        >
+                          Live Embedded EVM Sync Receipts:
+                          {activeRule.evmReceipts.map((r, i) => (
+                            <div key={`${r.txHash}-${i}`} style={{ color: "var(--ink)", marginTop: 3 }}>
+                              ✔ {r.functionName}() → <span style={{ color: "var(--steel)" }}>{shortHex(r.txHash)}</span>{" "}
+                              · {Number(r.gasUsed).toLocaleString()} gas · blk #{r.blockNumber}
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   )}
 
