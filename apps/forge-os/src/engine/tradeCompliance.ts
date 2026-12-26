@@ -232,12 +232,13 @@ export function runTradeReconciliation(dossier: TradeDossier): ReconciliationRep
   const estimatedDutyLossUsd = round2(
     discrepancies.reduce((acc, d) => acc + d.estimatedDutyImpactUsd, 0)
   );
-  // 19 U.S.C. § 1592 negligence exposure: 20%–40% of dutiable value capped or 2x loss of duty (reported separately)
-  const penaltyExposureLowUsd = round2(dossier.containerValueUsd * 0.2);
-  const penaltyExposureHighUsd = round2(dossier.containerValueUsd * 0.4);
-  const penaltyTwoXDutyUsd = round2(estimatedDutyLossUsd * 2);
+  // 19 U.S.C. § 1592 negligence exposure: zero when dossier passes cleanly with no discrepancies.
+  const hasDiscrepancies = discrepancies.length > 0;
+  const penaltyExposureLowUsd = hasDiscrepancies ? round2(dossier.containerValueUsd * 0.2) : 0;
+  const penaltyExposureHighUsd = hasDiscrepancies ? round2(dossier.containerValueUsd * 0.4) : 0;
+  const penaltyTwoXDutyUsd = hasDiscrepancies ? round2(estimatedDutyLossUsd * 2) : 0;
   const demurrageRiskUsd = round2(
-    discrepancies.length > 0
+    hasDiscrepancies
       ? dossier.estimatedDemurragePerDayUsd * dossier.estimatedHoldDays
       : 0
   );
@@ -287,8 +288,34 @@ export function calculateCbamExposure(
   }
 ): CbamCalculationResult {
   const etsPrice = CBAM_ETS_PRICE_EUR_PER_TCO2E[options.quarter];
-  const parentIds = new Set(revision.items.map((item) => item.parentId).filter(Boolean));
-  const coveredLeaves = revision.items.filter((item) => item.cbamCovered && !parentIds.has(item.id));
+  const childrenByParent = new Map<string | null, typeof revision.items>();
+  for (const item of revision.items) {
+    const bucket = childrenByParent.get(item.parentId) ?? [];
+    bucket.push(item);
+    childrenByParent.set(item.parentId, bucket);
+  }
+
+  // Recursively multiply ancestor sub-assembly quantities down the BOM tree.
+  const leafEntries: Array<{ item: (typeof revision.items)[number]; effectiveQty: number }> = [];
+  const visit = (node: (typeof revision.items)[number], parentQty: number, visited: Set<string>) => {
+    if (visited.has(node.id)) return;
+    visited.add(node.id);
+    const effectiveQty = parentQty * node.quantity;
+    const children = childrenByParent.get(node.id) ?? [];
+    if (children.length === 0) {
+      if (node.cbamCovered) {
+        leafEntries.push({ item: node, effectiveQty });
+      }
+      return;
+    }
+    for (const child of children) {
+      visit(child, effectiveQty, visited);
+    }
+  };
+  const roots = childrenByParent.get(null) ?? [];
+  for (const root of roots) {
+    visit(root, 1, new Set<string>());
+  }
 
   let shipmentActualEmissionsTco2e = 0;
   let shipmentDefaultEmissionsTco2e = 0;
@@ -296,8 +323,8 @@ export function calculateCbamExposure(
   let shipmentDefaultCostEur = 0;
   let verifiedCount = 0;
 
-  const lines: CbamLineCalculation[] = coveredLeaves.map((item) => {
-    const massTonnesPerUnit = round4((item.weightKg * item.quantity) / 1000);
+  const lines: CbamLineCalculation[] = leafEntries.map(({ item, effectiveQty }) => {
+    const massTonnesPerUnit = round4((item.weightKg * effectiveQty) / 1000);
     const shipmentMassTonnes = round4(massTonnesPerUnit * options.shipmentUnits);
     const hasVerifiedActual = options.useActualData && item.cbamActualFactorTco2ePerTonne > 0;
     if (hasVerifiedActual) verifiedCount += 1;
@@ -343,7 +370,7 @@ export function calculateCbamExposure(
   const perUnitSavingsEur = round2(perUnitDefaultEur - perUnitActualEur);
   const annualSavingsEur = round2(perUnitSavingsEur * options.annualVolumeUnits);
   const actualDataCoveragePct =
-    coveredLeaves.length > 0 ? round2((verifiedCount / coveredLeaves.length) * 100) : 0;
+    leafEntries.length > 0 ? round2((verifiedCount / leafEntries.length) * 100) : 0;
 
   return {
     quarter: options.quarter,

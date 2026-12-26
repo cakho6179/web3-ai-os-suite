@@ -153,8 +153,11 @@ export function buildEcoProposalFromCapa(
         newFreightUsd: bestAlt.freightUsd,
         newLeadTimeDays: bestAlt.leadTimeDays,
         newTariffRatePct: bestAlt.tariffRatePct,
+        newWeightKg: bestAlt.weightKg,
         newCarbonKgPerUnit: bestAlt.carbonKgPerUnit,
+        newCbamCovered: bestAlt.cbamCovered,
         newCbamActualFactorTco2ePerTonne: bestAlt.cbamActualFactorTco2ePerTonne,
+        newCbamDefaultFactorTco2ePerTonne: bestAlt.cbamDefaultFactorTco2ePerTonne,
         newSourceCount: Math.max(2, item.sourceCount),
         obsoleteUnitsWrittenOff: Math.min(item.inventoryOnHandUnits, 120),
       }

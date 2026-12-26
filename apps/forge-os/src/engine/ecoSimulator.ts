@@ -52,9 +52,13 @@ export function applyProposedChangeToItems(
     freightUsd: change.newFreightUsd ?? current.freightUsd,
     leadTimeDays: change.newLeadTimeDays,
     tariffRatePct: change.newTariffRatePct,
+    weightKg: change.newWeightKg ?? current.weightKg,
     carbonKgPerUnit: change.newCarbonKgPerUnit ?? current.carbonKgPerUnit,
+    cbamCovered: change.newCbamCovered ?? current.cbamCovered,
     cbamActualFactorTco2ePerTonne:
       change.newCbamActualFactorTco2ePerTonne ?? current.cbamActualFactorTco2ePerTonne,
+    cbamDefaultFactorTco2ePerTonne:
+      change.newCbamDefaultFactorTco2ePerTonne ?? current.cbamDefaultFactorTco2ePerTonne,
     sourceCount: change.newSourceCount ?? current.sourceCount,
     quantity: change.effectiveQuantity ?? current.quantity,
   };
@@ -193,6 +197,12 @@ export function recordEcoApproval(
   const baseRev = revisions.find((r) => r.id === eco.baseRevisionId);
   if (!baseRev) {
     throw new Error(`Base revision ${eco.baseRevisionId} not found for ${eco.ecoNumber}.`);
+  }
+  const activeRev = revisions.find((r) => r.status === "active");
+  if (activeRev && activeRev.id !== baseRev.id) {
+    throw new Error(
+      `CONFLICT: ${eco.ecoNumber} targets stale revision ${baseRev.code}, but active revision is ${activeRev.code}. Re-simulate on ${activeRev.code} before final signoff.`
+    );
   }
 
   const newCode = nextRevisionCode(revisions);

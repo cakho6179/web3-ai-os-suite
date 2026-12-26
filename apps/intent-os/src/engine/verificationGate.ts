@@ -287,7 +287,10 @@ export function runBehavioralVerificationGate(params: {
         expression: inv?.expression ?? `agent_token_budget <= ${budgetThreshold.toFixed(2)}`,
         severity: inv?.severity ?? "high",
         passed: false,
-        title: `AI agent token-cost spike (${spikeMultiplier.toFixed(1)}x baseline)`,
+        title:
+          spikeMultiplier <= 1.05
+            ? `AI agent token cost exceeds budget ceiling ($${prCostUsd.toFixed(3)} > $${budgetThreshold.toFixed(2)})`
+            : `AI agent token-cost spike (${spikeMultiplier.toFixed(1)}x baseline)`,
         failingInput: {
           supportTicketId: "TCK-9021",
           promptTemplate: "support_resolution_v4_expanded",

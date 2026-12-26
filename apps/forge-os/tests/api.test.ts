@@ -231,4 +231,33 @@ describe("ForgeOS Hono HTTP API", () => {
     expect(exportJson.data.brokerReadyPack.licensedBrokerRequired).toBe(true);
     expect(exportJson.data.brokerReadyPack.cbpCitation).toContain("HQ H350722");
   });
+
+  it("enforces immutability (409) on superseded BOM revisions and rejects parent cycles (400)", async () => {
+    const app = createForgeApp(":memory:");
+    const stateRes = await app.request("/api/state");
+    const stateJson = (await stateRes.json()) as {
+      data: {
+        activeRevisionId: string;
+        revisions: Array<{ id: string; status: string; items: Array<{ id: string; parentId: string | null }> }>;
+      };
+    };
+    const superseded = stateJson.data.revisions.find((r) => r.status === "superseded");
+    if (superseded && superseded.items[0]) {
+      const mutRes = await app.request(`/api/bom/items/${superseded.items[0].id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ revisionId: superseded.id, unitCostUsd: 999 }),
+      });
+      expect(mutRes.status).toBe(409);
+    }
+
+    const active = stateJson.data.revisions.find((r) => r.id === stateJson.data.activeRevisionId)!;
+    const item = active.items[0]!;
+    const cycleRes = await app.request(`/api/bom/items/${item.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ revisionId: active.id, parentId: item.id }),
+    });
+    expect(cycleRes.status).toBe(400);
+  });
 });

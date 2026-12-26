@@ -128,4 +128,57 @@ describe("@hackathon/core", () => {
     expect(err.ok).toBe(false);
     expect(err.error).toBe("bad request");
   });
+
+  it("keeps AuditChain integrity across JSON disk round-trip with undefined/Date metadata", () => {
+    const dir = mkdtempSync(join(tmpdir(), "core-audit-"));
+    const filePath = join(dir, "audit.json");
+    try {
+      const chain = new AuditChain("crew-os");
+      chain.append({
+        actor: "rollback",
+        action: "session.rollback",
+        target: "ses-1",
+        outcome: "rolled_back",
+        summary: "Restored record with newly added key",
+        metadata: {
+          before: undefined,
+          when: new Date("2026-12-26T00:00:00.000Z"),
+          ratio: Number.NaN,
+        },
+      });
+      const store = new JsonStore(filePath, { entries: chain.getRawEntries() });
+      const reloaded = new JsonStore(filePath, { entries: [] });
+      const check = AuditChain.verify(reloaded.getState().entries);
+      expect(check.valid).toBe(true);
+      expect(store.getState().entries.length).toBe(1);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("returns empty array for AuditChain.list(0) and negative limits", () => {
+    const chain = new AuditChain("intent-os");
+    chain.append({
+      actor: "gate",
+      action: "pr.verify",
+      target: "PR-1",
+      outcome: "allowed",
+      summary: "Verified cleanly",
+    });
+    expect(chain.list(0)).toEqual([]);
+    expect(chain.list(-5)).toEqual([]);
+    expect(chain.list(1)).toHaveLength(1);
+  });
+
+  it("throws a contextual error when loading a corrupted JsonStore file", async () => {
+    const { writeFileSync } = await import("node:fs");
+    const dir = mkdtempSync(join(tmpdir(), "core-corrupt-"));
+    const filePath = join(dir, "broken.json");
+    try {
+      writeFileSync(filePath, "{ not valid json", "utf-8");
+      expect(() => new JsonStore(filePath, { ok: true })).toThrow(/Corrupted JsonStore file/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

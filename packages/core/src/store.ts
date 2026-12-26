@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync, existsSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync, existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
 
@@ -13,7 +13,12 @@ export class JsonStore<T> {
 
     if (!this.inMemory && existsSync(this.filePath)) {
       const raw = readFileSync(this.filePath, "utf-8");
-      this.state = JSON.parse(raw) as T;
+      try {
+        this.state = JSON.parse(raw) as T;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        throw new Error(`Corrupted JsonStore file at "${this.filePath}": ${msg}`);
+      }
     } else {
       this.state = structuredClone(initialState);
       if (!this.inMemory) {
@@ -47,7 +52,18 @@ export class JsonStore<T> {
     const dir = dirname(this.filePath);
     mkdirSync(dir, { recursive: true });
     const tmpPath = join(dir, `.tmp-${process.pid}-${randomUUID()}.json`);
-    writeFileSync(tmpPath, JSON.stringify(this.state, null, 2), "utf-8");
-    renameSync(tmpPath, this.filePath);
+    try {
+      writeFileSync(tmpPath, JSON.stringify(this.state, null, 2), "utf-8");
+      renameSync(tmpPath, this.filePath);
+    } catch (err) {
+      try {
+        if (existsSync(tmpPath)) {
+          unlinkSync(tmpPath);
+        }
+      } catch {
+        // Ignore cleanup failure to preserve original write error.
+      }
+      throw err;
+    }
   }
 }

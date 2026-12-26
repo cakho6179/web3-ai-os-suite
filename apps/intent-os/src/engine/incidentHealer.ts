@@ -106,7 +106,7 @@ export function correlateIncident(params: {
     ? specs.find((s) => s.id === bestPr.specId)
     : specs.find((s) => s.invariants.some((inv) => inv.ruleId === ruleId));
 
-  const confidence = Math.min(99, Math.max(58, bestScore));
+  const confidence = bestPr && bestScore > 0 ? Math.min(99, Math.max(30, bestScore)) : 0;
 
   return {
     ...incident,
@@ -199,7 +199,7 @@ export function generateSelfHealPr(params: {
     title: `[Self-Heal ${correlated.id}] Enforce ${ruleId} on ${correlated.serviceId}`,
     author: "intentos-self-heal-agent",
     authorType: "self-heal-agent",
-    specId: spec?.id ?? "SPEC-102",
+    specId: spec?.id ?? specs[0]?.id ?? "unlinked",
     branch: `self-heal/${correlated.id.toLowerCase()}-${ruleId.replace(/_/g, "-")}`,
     status: "verified",
     linkedServices: [correlated.serviceId],

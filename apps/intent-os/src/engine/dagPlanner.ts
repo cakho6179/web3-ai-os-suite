@@ -50,7 +50,7 @@ export function parseInvariantExpression(
     normalized.includes("cost") && normalized.includes("<=")
   ) {
     ruleId = "agent_token_budget";
-    const match = expression.match(/(\d+(?:\.\d+)?)/);
+    const match = expression.match(/(?:<=|<|=|\$)\s*(\d+(?:\.\d+)?)/);
     threshold = match?.[1] ? Number(match[1]) : 0.15;
   }
 

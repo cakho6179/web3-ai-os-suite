@@ -85,10 +85,27 @@ export const CAMEL_POLICY_RULES: readonly TaintRule[] = [
 export function classifyToolSink(tool: string): ToolSinkClass {
   const normalized = tool.trim().toLowerCase();
   if (
+    normalized === "email.read" ||
+    normalized === "inbox.read" ||
+    normalized.endsWith(".read") ||
+    normalized.endsWith(".get") ||
+    normalized.endsWith(".list") ||
+    normalized.endsWith(".search") ||
+    normalized.endsWith(".query") ||
+    normalized.endsWith(".summarize") ||
+    normalized.endsWith(".analyze")
+  ) {
+    return "internal_read";
+  }
+  if (
     EXTERNAL_SINKS.has(normalized) ||
     normalized.startsWith("http.") ||
     normalized.startsWith("email.") ||
-    normalized.startsWith("webhook.")
+    normalized.startsWith("webhook.") ||
+    normalized.startsWith("fetch") ||
+    normalized.startsWith("curl") ||
+    normalized.startsWith("slack.") ||
+    normalized.startsWith("s3.")
   ) {
     return "external_sink";
   }
@@ -96,13 +113,17 @@ export function classifyToolSink(tool: string): ToolSinkClass {
     WRITE_TOOLS.has(normalized) ||
     normalized.endsWith(".write") ||
     normalized.endsWith(".update") ||
+    normalized.endsWith(".delete") ||
+    normalized.endsWith(".put") ||
+    normalized.endsWith(".post") ||
     normalized.endsWith(".refund") ||
     normalized.endsWith(".push") ||
     normalized.endsWith(".approve")
   ) {
     return "internal_write";
   }
-  return "internal_read";
+  // Unknown tools require approval by default rather than silently bypassing policy gates.
+  return "internal_write";
 }
 
 export function mergeTaints(

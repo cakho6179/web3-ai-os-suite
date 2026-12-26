@@ -295,9 +295,18 @@ export function createForgeApp(storePath: string = DEFAULT_STORE_PATH) {
 
     const result = store.update((draft) => {
       const rev = getRevisionOrActive(draft, revisionId);
-      if (!rev) return { error: `Revision not found: ${revisionId}` as const };
+      if (!rev) return { status: 404 as const, error: `Revision not found: ${revisionId}` };
+      if (rev.status === "superseded" || rev.status === "released") {
+        return {
+          status: 409 as const,
+          error: `Revision ${rev.code} is ${rev.status} and immutable. Add parts on the active revision or via ECO.`,
+        };
+      }
+      if (parsed.data.parentId && !rev.items.some((i) => i.id === parsed.data.parentId)) {
+        return { status: 400 as const, error: `Parent BOM item not found: ${parsed.data.parentId}` };
+      }
       const supplier = draft.suppliers.find((s) => s.id === parsed.data.supplierId);
-      if (!supplier) return { error: `Supplier not found: ${parsed.data.supplierId}` as const };
+      if (!supplier) return { status: 404 as const, error: `Supplier not found: ${parsed.data.supplierId}` };
       const newItem = createBomItemFromInput(parsed.data, rev.items);
       rev.items.push(newItem);
       draft.lastEventLabel = `Added BOM part ${newItem.partNumber} to ${rev.code}`;
@@ -310,11 +319,11 @@ export function createForgeApp(storePath: string = DEFAULT_STORE_PATH) {
         outcome: "recorded",
         summary: `Added ${newItem.name} (${newItem.quantity} ${newItem.uom} @ $${newItem.unitCostUsd.toFixed(2)}) to ${rev.code}.`,
       });
-      return { item: newItem, state: buildApiStatePayload(draft, ai.getMode()) };
+      return { status: 201 as const, item: newItem, state: buildApiStatePayload(draft, ai.getMode()) };
     });
 
-    if ("error" in result) return c.json(errResponse(result.error ?? "Not found"), 404);
-    return c.json(okResponse(result), 201);
+    if (result.status !== 201) return c.json(errResponse(result.error), result.status);
+    return c.json(okResponse({ item: result.item, state: result.state }), 201);
   });
 
   app.patch("/api/bom/items/:id", async (c) => {
@@ -333,8 +342,34 @@ export function createForgeApp(storePath: string = DEFAULT_STORE_PATH) {
     const result = store.update((draft) => {
       const rev = getRevisionOrActive(draft, parsed.data.revisionId);
       if (!rev) return { status: 404 as const, error: "Revision not found." };
+      if (rev.status === "superseded" || rev.status === "released") {
+        return {
+          status: 409 as const,
+          error: `Revision ${rev.code} is ${rev.status} and immutable.`,
+        };
+      }
       const idx = rev.items.findIndex((i) => i.id === itemId);
       if (idx === -1) return { status: 404 as const, error: `BOM item not found: ${itemId}` };
+      if (parsed.data.supplierId && !draft.suppliers.some((s) => s.id === parsed.data.supplierId)) {
+        return { status: 404 as const, error: `Supplier not found: ${parsed.data.supplierId}` };
+      }
+      if (parsed.data.parentId !== undefined && parsed.data.parentId !== null) {
+        if (parsed.data.parentId === itemId) {
+          return { status: 400 as const, error: "BOM item cannot be its own parent." };
+        }
+        if (!rev.items.some((i) => i.id === parsed.data.parentId)) {
+          return { status: 400 as const, error: `Parent BOM item not found: ${parsed.data.parentId}` };
+        }
+        let cursor: string | null = parsed.data.parentId;
+        const seen = new Set<string>([itemId]);
+        while (cursor) {
+          if (seen.has(cursor)) {
+            return { status: 400 as const, error: "Cyclic BOM parentId relationship rejected." };
+          }
+          seen.add(cursor);
+          cursor = rev.items.find((i) => i.id === cursor)?.parentId ?? null;
+        }
+      }
       const current = rev.items[idx]!;
       const { revisionId: _revId, ...fields } = parsed.data;
       const updated = {
@@ -358,7 +393,7 @@ export function createForgeApp(storePath: string = DEFAULT_STORE_PATH) {
       return { status: 200 as const, item: updated, state: buildApiStatePayload(draft, ai.getMode()) };
     });
 
-    if (result.status === 404) return c.json(errResponse(result.error), 404);
+    if (result.status !== 200) return c.json(errResponse(result.error), result.status);
     return c.json(okResponse({ item: result.item, state: result.state }));
   });
 
@@ -385,6 +420,12 @@ export function createForgeApp(storePath: string = DEFAULT_STORE_PATH) {
     const result = store.update((draft) => {
       const rev = getRevisionOrActive(draft, parsed.data.revisionId);
       if (!rev) return { status: 404 as const, error: "Revision not found." };
+      if (rev.status === "superseded" || rev.status === "released") {
+        return {
+          status: 409 as const,
+          error: `Revision ${rev.code} is ${rev.status} and immutable.`,
+        };
+      }
       const added = importResult.items.map((itemInput) => {
         const node = createBomItemFromInput(itemInput, rev.items);
         rev.items.push(node);
@@ -409,7 +450,7 @@ export function createForgeApp(storePath: string = DEFAULT_STORE_PATH) {
       };
     });
 
-    if (result.status === 404) return c.json(errResponse(result.error), 404);
+    if (result.status !== 200) return c.json(errResponse(result.error), result.status);
     return c.json(okResponse(result), 201);
   });
 
@@ -429,6 +470,12 @@ export function createForgeApp(storePath: string = DEFAULT_STORE_PATH) {
     const result = store.update((draft) => {
       const rev = getRevisionOrActive(draft, parsed.data.revisionId);
       if (!rev) return { status: 404 as const, error: "Revision not found." };
+      if (rev.status === "superseded" || rev.status === "released") {
+        return {
+          status: 409 as const,
+          error: `Revision ${rev.code} is ${rev.status} and immutable.`,
+        };
+      }
       try {
         const swap = applyAlternateSwap(rev, itemId, parsed.data.alternatePartNumber);
         draft.lastEventLabel = `Swapped ${swap.previousPartNumber} → ${swap.swappedToPartNumber} on ${rev.code}`;
@@ -454,7 +501,7 @@ export function createForgeApp(storePath: string = DEFAULT_STORE_PATH) {
       }
     });
 
-    if (result.status === 404) return c.json(errResponse(result.error), 404);
+    if (result.status !== 200) return c.json(errResponse(result.error), result.status);
     return c.json(okResponse({ swap: result.swap, state: result.state }));
   });
 
@@ -617,10 +664,24 @@ export function createForgeApp(storePath: string = DEFAULT_STORE_PATH) {
           leadTimeDeltaDays: simulation.leadTime.delta,
           cbamDeltaEur: simulation.cbamExposure.delta,
         }),
+        validate: (rawOutput) => {
+          if (
+            typeof rawOutput === "object" &&
+            rawOutput !== null &&
+            "recommendation" in rawOutput &&
+            typeof (rawOutput as { recommendation: unknown }).recommendation === "string"
+          ) {
+            return { recommendation: (rawOutput as { recommendation: string }).recommendation };
+          }
+          throw new Error("Invalid AI recommendation payload");
+        },
         fallback: () => ({ recommendation: simulation.recommendation }),
       });
 
-      simulation.recommendation = aiRes.output.recommendation || simulation.recommendation;
+      simulation.recommendation =
+        typeof aiRes.output?.recommendation === "string" && aiRes.output.recommendation.trim()
+          ? aiRes.output.recommendation
+          : simulation.recommendation;
       simulation.aiMode = aiRes.mode;
       return c.json(okResponse(simulation));
     } catch (err) {
@@ -739,9 +800,10 @@ export function createForgeApp(storePath: string = DEFAULT_STORE_PATH) {
           state: buildApiStatePayload(draft, ai.getMode()),
         };
       } catch (err) {
+        const msg = err instanceof Error ? err.message : "ECO approval failed.";
         return {
-          status: 400 as const,
-          error: err instanceof Error ? err.message : "ECO approval failed.",
+          status: msg.startsWith("CONFLICT:") || msg.includes("already committed") ? (409 as const) : (400 as const),
+          error: msg,
         };
       }
     });

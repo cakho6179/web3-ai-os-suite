@@ -93,12 +93,75 @@ const patchSopSchema = z.object({
   boundAgentIds: z.array(z.string()).optional(),
 });
 
-const plannedMutationSchema = z.object({
-  table: z.enum(["customers", "orders", "invoices", "repoState"]),
-  recordId: z.string().min(1),
-  patch: z.record(z.unknown()),
-  description: z.string().min(3).max(300),
-});
+const FORBIDDEN_PATCH_KEYS = new Set(["id", "__proto__", "constructor", "prototype"]);
+
+const customersPatchSchema = z
+  .object({
+    tier: z.enum(["standard", "growth", "enterprise"]).optional(),
+    creditLimitUsd: z.number().finite().nonnegative().optional(),
+    lifetimeValueUsd: z.number().finite().nonnegative().optional(),
+    accountStatus: z.enum(["active", "flagged", "suspended"]).optional(),
+    notes: z.string().max(500).optional(),
+  })
+  .strict();
+
+const ordersPatchSchema = z
+  .object({
+    status: z.enum(["processing", "fulfilled", "refund_pending", "refunded", "cancelled"]).optional(),
+    amountUsd: z.number().finite().nonnegative().optional(),
+    refundAmountUsd: z.number().finite().nonnegative().optional(),
+    notes: z.string().max(500).optional(),
+  })
+  .strict();
+
+const invoicesPatchSchema = z
+  .object({
+    status: z.enum(["open", "paid", "disputed", "adjusted", "void"]).optional(),
+    amountUsd: z.number().finite().nonnegative().optional(),
+    dueDate: z.string().max(40).optional(),
+    notes: z.string().max(500).optional(),
+  })
+  .strict();
+
+const repoStatePatchSchema = z
+  .object({
+    latestTag: z.string().min(1).max(80).optional(),
+    deploymentStatus: z.enum(["healthy", "staged", "rolled_back", "frozen"]).optional(),
+    commitSha: z.string().min(4).max(64).optional(),
+    notes: z.string().max(500).optional(),
+  })
+  .strict();
+
+const plannedMutationSchema = z
+  .object({
+    table: z.enum(["customers", "orders", "invoices", "repoState"]),
+    recordId: z.string().min(1),
+    patch: z.record(z.unknown()),
+    description: z.string().min(3).max(300),
+  })
+  .superRefine((val, ctx) => {
+    for (const key of Object.keys(val.patch)) {
+      if (FORBIDDEN_PATCH_KEYS.has(key)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `Forbidden patch field "${key}"`,
+          path: ["patch", key],
+        });
+      }
+    }
+    const schemaByTable = {
+      customers: customersPatchSchema,
+      orders: ordersPatchSchema,
+      invoices: invoicesPatchSchema,
+      repoState: repoStatePatchSchema,
+    };
+    const checked = schemaByTable[val.table].safeParse(val.patch);
+    if (!checked.success) {
+      for (const issue of checked.error.issues) {
+        ctx.addIssue({ ...issue, path: ["patch", ...issue.path] });
+      }
+    }
+  });
 
 const missionStepInputSchema = z.object({
   label: z.string().min(2).max(160),
@@ -180,9 +243,16 @@ function runMissionOnState(state: CrewState, missionId: string, nowIso: string):
   if (!agent) {
     throw new Error(`Assigned agent "${mission.agentId}" not found`);
   }
-  if (agent.status !== "active" || !agent.credentialActive) {
+  const isExpired =
+    agent.credentialExpiresAt !== null &&
+    agent.credentialExpiresAt !== "" &&
+    Number.isFinite(Date.parse(agent.credentialExpiresAt)) &&
+    Date.parse(agent.credentialExpiresAt) <= Date.parse(nowIso);
+  if (agent.status !== "active" || !agent.credentialActive || isExpired) {
     mission.status = "blocked";
-    mission.blockedReason = `Agent ${agent.name} is ${agent.status} with revoked/inactive credentials.`;
+    mission.blockedReason = isExpired
+      ? `Agent ${agent.name} has an expired short-lived credential (${agent.credentialExpiresAt}).`
+      : `Agent ${agent.name} is ${agent.status} with revoked/inactive credentials.`;
     mission.updatedAt = nowIso;
     appendAudit(
       state,
@@ -240,6 +310,41 @@ function runMissionOnState(state: CrewState, missionId: string, nowIso: string):
         new Set([...sessionTaints, ...step.outputTaints])
       ) as TaintLabel[];
       continue;
+    }
+
+    // Do not re-bill or duplicate approvals for steps already paused for human signoff.
+    if (step.status === "awaiting_approval") {
+      mission.status = "awaiting_approval";
+      mission.updatedAt = nowIso;
+      session.status = "awaiting_approval";
+      session.lastActivityAt = nowIso;
+      haltedOrPaused = true;
+      break;
+    }
+
+    // Enforce least-privilege MCP tool scope before spending budget or running the step.
+    if (!agent.mcpTools.includes(step.tool)) {
+      step.status = "blocked";
+      step.executedAt = nowIso;
+      mission.status = "blocked";
+      mission.blockedReason = `[NHI-SCOPE-DENY] Agent ${agent.name} is not authorized to invoke tool "${step.tool}".`;
+      mission.updatedAt = nowIso;
+      session.status = "blocked";
+      session.lastActivityAt = nowIso;
+      appendAudit(
+        state,
+        {
+          actor: agent.handle,
+          action: "mcp.scope_denied",
+          target: step.tool,
+          severity: "high",
+          outcome: "blocked",
+          summary: mission.blockedReason,
+        },
+        nowIso
+      );
+      haltedOrPaused = true;
+      break;
     }
 
     // Circuit-breaker check before running the step
@@ -1012,7 +1117,9 @@ export function createCrewApp(storePath = ".data/crew-os.json"): Hono {
       }
       return c.json(okResponse(outcome));
     } catch (err) {
-      return c.json(errResponse(err instanceof Error ? err.message : "Approval failed"), 400);
+      const msg = err instanceof Error ? err.message : "Approval failed";
+      const status = msg.startsWith("CONFLICT:") || msg.includes("already been decided") ? 409 : 400;
+      return c.json(errResponse(msg), status);
     }
   });
 

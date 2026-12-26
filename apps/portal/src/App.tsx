@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowUpRight, RefreshCw, ShieldCheck, Factory, Terminal } from "lucide-react";
 import type { ApiResponse, SystemHealth } from "@hackathon/core";
 
@@ -146,8 +146,10 @@ export function App() {
     "intent-os": { status: "checking" },
   });
   const [lastChecked, setLastChecked] = useState<string>("—");
+  const pingSeqRef = useRef(0);
 
   const checkAllHealth = useCallback(async () => {
+    const seq = ++pingSeqRef.current;
     setHealthMap({
       "crew-os": { status: "checking" },
       "forge-os": { status: "checking" },
@@ -184,6 +186,7 @@ export function App() {
       })
     );
 
+    if (seq !== pingSeqRef.current) return;
     setHealthMap(Object.fromEntries(entries));
     setLastChecked(new Date().toLocaleTimeString());
   }, []);

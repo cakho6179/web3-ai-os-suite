@@ -5,6 +5,8 @@ export function createSeedState(): CrewState {
   const now = "2026-12-25T21:15:00.000Z";
   const earlier = "2026-12-25T18:40:00.000Z";
   const yesterday = "2026-12-24T14:20:00.000Z";
+  const futureExpiry = (mins: number) =>
+    new Date(Date.now() + mins * 60_000).toISOString();
 
   const records: ProductionRecords = {
     customers: [
@@ -121,7 +123,7 @@ export function createSeedState(): CrewState {
       mcpTools: ["crm.read", "email.read", "orders.read", "stripe.refund", "crm.write"],
       credentialTtlMinutes: 45,
       credentialIssuedAt: now,
-      credentialExpiresAt: "2026-12-25T22:00:00.000Z",
+      credentialExpiresAt: futureExpiry(45),
       credentialActive: true,
       dailyBudgetUsd: 35,
       dailySpendUsd: 14.2,
@@ -142,7 +144,7 @@ export function createSeedState(): CrewState {
       mcpTools: ["crm.read", "warehouse.query", "crm.write", "email.send"],
       credentialTtlMinutes: 30,
       credentialIssuedAt: now,
-      credentialExpiresAt: "2026-12-25T21:45:00.000Z",
+      credentialExpiresAt: futureExpiry(30),
       credentialActive: true,
       dailyBudgetUsd: 40,
       dailySpendUsd: 19.65,
@@ -163,7 +165,7 @@ export function createSeedState(): CrewState {
       mcpTools: ["erp.read", "invoices.read", "erp.post_journal", "invoice.approve"],
       credentialTtlMinutes: 20,
       credentialIssuedAt: now,
-      credentialExpiresAt: "2026-12-25T21:35:00.000Z",
+      credentialExpiresAt: futureExpiry(20),
       credentialActive: true,
       dailyBudgetUsd: 50,
       dailySpendUsd: 26.4,
@@ -181,10 +183,10 @@ export function createSeedState(): CrewState {
       humanManager: "Tomasz Nowak",
       status: "active",
       trustTier: "T2_guarded",
-      mcpTools: ["git.read", "ci.read", "secrets.read", "git.push", "http.post"],
+      mcpTools: ["git.read", "ci.read", "email.read", "secrets.read", "git.push", "http.post"],
       credentialTtlMinutes: 15,
       credentialIssuedAt: now,
-      credentialExpiresAt: "2026-12-25T21:30:00.000Z",
+      credentialExpiresAt: futureExpiry(15),
       credentialActive: true,
       dailyBudgetUsd: 60,
       dailySpendUsd: 21.8,
@@ -205,7 +207,7 @@ export function createSeedState(): CrewState {
       mcpTools: ["vendors.read", "email.read", "erp.read", "webhook.call"],
       credentialTtlMinutes: 30,
       credentialIssuedAt: earlier,
-      credentialExpiresAt: "2026-12-25T19:10:00.000Z",
+      credentialExpiresAt: futureExpiry(30),
       credentialActive: true,
       dailyBudgetUsd: 25,
       dailySpendUsd: 8.75,

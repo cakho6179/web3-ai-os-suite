@@ -2,6 +2,7 @@ export interface AiAnalyzeOptions<T> {
   systemPrompt: string;
   userPrompt: string;
   fallback: () => T;
+  validate?: (raw: unknown) => T;
   timeoutMs?: number;
 }
 
@@ -14,7 +15,7 @@ export interface AiAnalyzeResult<T> {
 
 export class AiAdapter {
   getMode(): "live" | "deterministic-fallback" {
-    if (process.env.GEMINI_API_KEY || process.env.OPENAI_API_KEY) {
+    if (process.env.GEMINI_API_KEY?.trim() || process.env.OPENAI_API_KEY?.trim()) {
       return "live";
     }
     return "deterministic-fallback";
@@ -22,8 +23,8 @@ export class AiAdapter {
 
   async analyzeStructured<T>(options: AiAnalyzeOptions<T>): Promise<AiAnalyzeResult<T>> {
     const timeoutMs = options.timeoutMs ?? 8000;
-    const geminiKey = process.env.GEMINI_API_KEY;
-    const openaiKey = process.env.OPENAI_API_KEY;
+    const geminiKey = process.env.GEMINI_API_KEY?.trim();
+    const openaiKey = process.env.OPENAI_API_KEY?.trim();
 
     if (!geminiKey && !openaiKey) {
       return {
@@ -37,12 +38,23 @@ export class AiAdapter {
     const timer = setTimeout(() => controller.abort(), timeoutMs);
 
     try {
+      const parseOutput = (rawText: string): T => {
+        const parsed: unknown = JSON.parse(rawText);
+        if (options.validate) {
+          return options.validate(parsed);
+        }
+        return parsed as T;
+      };
+
       if (geminiKey) {
         const model = process.env.GEMINI_MODEL || "gemini-2.5-flash";
-        const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(geminiKey)}`;
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
         const res = await fetch(url, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            "x-goog-api-key": geminiKey,
+          },
           signal: controller.signal,
           body: JSON.stringify({
             systemInstruction: { parts: [{ text: options.systemPrompt }] },
@@ -61,7 +73,7 @@ export class AiAdapter {
         return {
           mode: "live",
           provider: "gemini",
-          output: JSON.parse(text) as T,
+          output: parseOutput(text),
         };
       }
 
@@ -94,7 +106,7 @@ export class AiAdapter {
         return {
           mode: "live",
           provider: "openai",
-          output: JSON.parse(text) as T,
+          output: parseOutput(text),
         };
       }
     } catch (err) {

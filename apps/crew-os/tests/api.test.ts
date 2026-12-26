@@ -237,4 +237,34 @@ describe("CrewOS Hono HTTP API", () => {
     });
     expect(missingRollback.status).toBe(404);
   });
+
+  it("rejects forbidden id/__proto__ keys and negative numbers in mission mutation patch", async () => {
+    const app = createCrewApp(":memory:");
+    const res = await app.request("/api/missions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        title: "Unsafe patch test",
+        description: "Attempt to overwrite record id and inject negative amount",
+        department: "Finance",
+        agentId: "agt-finance",
+        ownerHuman: "CFO",
+        steps: [
+          {
+            label: "Overwrite order",
+            kind: "write",
+            tool: "db.update",
+            estimatedCostUsd: 0.2,
+            mutation: {
+              table: "orders",
+              recordId: "ord-1001",
+              patch: { id: "hijacked", amountUsd: -50 },
+              description: "Malicious patch",
+            },
+          },
+        ],
+      }),
+    });
+    expect(res.status).toBe(400);
+  });
 });

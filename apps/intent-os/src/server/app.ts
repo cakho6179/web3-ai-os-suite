@@ -236,18 +236,32 @@ export function createIntentApp(storePath = ".data/intent-os.json") {
       return c.json(errResponse(`Spec ${id} not found`), 404);
     }
 
+    const fallbackRun = decomposeSpecToRun(spec, state.runs.length);
     const aiResult = await ai.analyzeStructured({
       systemPrompt: "Decompose software engineering intent into a parallel DAG of agent subtasks.",
       userPrompt: JSON.stringify({ specId: spec.id, title: spec.title, services: spec.linkedServices }),
-      fallback: () => decomposeSpecToRun(spec, state.runs.length),
+      validate: (rawOutput) => {
+        if (
+          typeof rawOutput !== "object" ||
+          rawOutput === null ||
+          !Array.isArray((rawOutput as { subtasks?: unknown }).subtasks) ||
+          typeof (rawOutput as { id?: unknown }).id !== "string" ||
+          typeof (rawOutput as { specId?: unknown }).specId !== "string"
+        ) {
+          throw new Error("Invalid DAG run shape from live AI provider");
+        }
+        return rawOutput as typeof fallbackRun;
+      },
+      fallback: () => fallbackRun,
     });
 
     const created = store.update((draft) => {
       const targetSpec = draft.specs.find((item) => item.id === id);
       if (!targetSpec) return null;
-      const run = aiResult.mode === "deterministic-fallback"
-        ? decomposeSpecToRun(targetSpec, draft.runs.length)
-        : aiResult.output;
+      const run =
+        aiResult.mode === "deterministic-fallback"
+          ? decomposeSpecToRun(targetSpec, draft.runs.length)
+          : aiResult.output;
       draft.runs.unshift(run);
       targetSpec.status = "in_execution";
       targetSpec.updatedAt = new Date().toISOString();
@@ -272,8 +286,14 @@ export function createIntentApp(storePath = ".data/intent-os.json") {
       const runIdx = draft.runs.findIndex((r) => r.id === id);
       if (runIdx === -1) return null;
       const run = draft.runs[runIdx]!;
+      if (run.status === "completed") {
+        return {
+          status: 409 as const,
+          error: `Run ${run.id} is already completed and linked to ${run.draftPrId ?? "a draft PR"}.`,
+        };
+      }
       const spec = draft.specs.find((s) => s.id === run.specId);
-      if (!spec) return null;
+      if (!spec) return { status: 404 as const, error: `Spec ${run.specId} not found` };
 
       const nextPrNumber = nextNumericId(
         draft.prs.map((p) => p.id),
@@ -298,13 +318,16 @@ export function createIntentApp(storePath = ".data/intent-os.json") {
         metadata: { draftPrId: draftPr.id, totalTokens: updatedRun.totalTokens },
       });
 
-      return { run: updatedRun, draftPr };
+      return { status: 200 as const, run: updatedRun, draftPr };
     });
 
     if (!result) {
       return c.json(errResponse(`Run ${id} not found`), 404);
     }
-    return c.json(okResponse(result));
+    if (result.status !== 200) {
+      return c.json(errResponse(result.error), result.status);
+    }
+    return c.json(okResponse({ run: result.run, draftPr: result.draftPr }));
   });
 
   app.post("/api/prs/:id/verify", (c) => {
@@ -349,6 +372,12 @@ export function createIntentApp(storePath = ".data/intent-os.json") {
       const prIdx = draft.prs.findIndex((item) => item.id === id);
       if (prIdx === -1) return null;
       const pr = draft.prs[prIdx]!;
+      if (pr.status === "merged") {
+        return {
+          status: 409 as const,
+          error: `PR ${pr.id} is already merged and cannot be modified by apply-fix.`,
+        };
+      }
       const spec = draft.specs.find((s) => s.id === pr.specId);
       if (!pr.latestReport) {
         pr.latestReport = runBehavioralVerificationGate({ pr, spec });
@@ -365,13 +394,16 @@ export function createIntentApp(storePath = ".data/intent-os.json") {
         summary: `Applied verified fix to ${updatedPr.id} and re-ran shadow replay (${report.overallStatus.toUpperCase()}).`,
       });
 
-      return { pr: updatedPr, report };
+      return { status: 200 as const, pr: updatedPr, report };
     });
 
     if (!result) {
       return c.json(errResponse(`PR ${id} not found`), 404);
     }
-    return c.json(okResponse(result));
+    if (result.status !== 200) {
+      return c.json(errResponse(result.error), result.status);
+    }
+    return c.json(okResponse({ pr: result.pr, report: result.report }));
   });
 
   app.post("/api/prs/:id/merge", (c) => {
@@ -411,7 +443,7 @@ export function createIntentApp(storePath = ".data/intent-os.json") {
         target: pr.id,
         severity: "info",
         outcome: "approved",
-        summary: `Merged ${pr.id} after green Behavioral Gate (${pr.latestReport.passedInvariants}/${pr.latestReport.passedInvariants} invariants passed) and auto-synced architecture docs.`,
+        summary: `Merged ${pr.id} after green Behavioral Gate (${pr.latestReport.passedInvariants}/${pr.latestReport.passedInvariants + pr.latestReport.failedInvariants} invariants passed) and auto-synced architecture docs.`,
       });
 
       return { status: 200 as const, pr };
@@ -490,6 +522,12 @@ export function createIntentApp(storePath = ".data/intent-os.json") {
       const incIdx = draft.incidents.findIndex((i) => i.id === id);
       if (incIdx === -1) return null;
       const incident = draft.incidents[incIdx]!;
+      if (incident.status === "healed") {
+        return {
+          status: 409 as const,
+          error: `Incident ${incident.id} is already healed (${incident.selfHealPrId ?? "PR merged"}).`,
+        };
+      }
       const nextPrNumber = nextNumericId(
         draft.prs.map((p) => p.id),
         "PR-",
@@ -519,13 +557,16 @@ export function createIntentApp(storePath = ".data/intent-os.json") {
         },
       });
 
-      return { incident: updatedIncident, selfHealPr };
+      return { status: 200 as const, incident: updatedIncident, selfHealPr };
     });
 
     if (!result) {
       return c.json(errResponse(`Incident ${id} not found`), 404);
     }
-    return c.json(okResponse(result));
+    if (result.status !== 200) {
+      return c.json(errResponse(result.error), result.status);
+    }
+    return c.json(okResponse({ incident: result.incident, selfHealPr: result.selfHealPr }));
   });
 
   app.get("/api/audit", (c) => {

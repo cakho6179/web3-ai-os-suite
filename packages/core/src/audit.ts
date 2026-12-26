@@ -59,6 +59,11 @@ export class AuditChain {
       existingEntries.length > 0
         ? existingEntries[existingEntries.length - 1]!.hash
         : GENESIS_HASH;
+    // Normalize metadata through JSON so in-memory hashes match post-disk reloads
+    // (strips undefined keys, converts Date via toJSON, turns NaN/Infinity into null).
+    const normalizedMetadata = JSON.parse(
+      JSON.stringify(input.metadata ?? {})
+    ) as Record<string, unknown>;
     const base: Omit<AuditEntry, "hash"> = {
       index: existingEntries.length,
       id,
@@ -69,7 +74,7 @@ export class AuditChain {
       severity: input.severity ?? "info",
       outcome: input.outcome,
       summary: input.summary,
-      metadata: structuredClone(input.metadata ?? {}),
+      metadata: normalizedMetadata,
       prevHash,
     };
     return {
@@ -86,7 +91,8 @@ export class AuditChain {
 
   list(limit?: number): AuditEntry[] {
     const copy = this.entries.map((e) => structuredClone(e));
-    if (limit !== undefined && limit >= 0) {
+    if (limit !== undefined) {
+      if (limit <= 0) return [];
       return copy.slice(-limit);
     }
     return copy;

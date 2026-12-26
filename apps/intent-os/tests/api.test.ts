@@ -170,5 +170,16 @@ describe("IntentOS Hono HTTP API", () => {
       method: "POST",
     });
     expect(mergeHealRes.status).toBe(200);
+
+    // State-machine idempotency guards (409 Conflict)
+    const reHealRes = await app.request(`/api/incidents/${incId}/self-heal`, {
+      method: "POST",
+    });
+    expect(reHealRes.status).toBe(409);
+
+    const fixMergedRes = await app.request(`/api/prs/${healJson.data.selfHealPr.id}/apply-fix`, {
+      method: "POST",
+    });
+    expect(fixMergedRes.status).toBe(409);
   });
 });

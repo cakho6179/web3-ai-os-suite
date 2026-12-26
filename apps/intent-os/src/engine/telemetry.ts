@@ -45,8 +45,10 @@ export function computeTelemetry(state: IntentState): TelemetrySnapshot {
   const firstHistoryDup = state.telemetryHistory[0]?.duplicationPct ?? currentDuplicationPct;
   const duplicationDeltaPct = Number((currentDuplicationPct - firstHistoryDup).toFixed(1));
 
-  // Prevented savings from caught regressions + healed incidents
-  const caughtSavingsFromReports = reports.reduce((sum, r) => sum + r.estimatedSavingsUsd, 0);
+  // Prevented savings from open blocked regressions + already-fixed PRs (non-overlapping) + healed incidents
+  const openCaughtSavings = state.prs
+    .filter((pr) => !pr.fixApplied && pr.latestReport?.overallStatus === "fail")
+    .reduce((sum, pr) => sum + (pr.latestReport?.estimatedSavingsUsd ?? 0), 0);
   const fixedPrSavings = state.prs
     .filter((pr) => pr.fixApplied)
     .reduce((sum, pr) => {
@@ -59,10 +61,7 @@ export function computeTelemetry(state: IntentState): TelemetrySnapshot {
   const healedIncidentSavings =
     state.incidents.filter((inc) => inc.status === "healed").length * 22000;
 
-  const preventedBugSavingsUsd = Math.max(
-    caughtSavingsFromReports + healedIncidentSavings,
-    fixedPrSavings + healedIncidentSavings
-  );
+  const preventedBugSavingsUsd = openCaughtSavings + fixedPrSavings + healedIncidentSavings;
 
   const blockedTokenWasteUsd = reports.reduce((sum, r) => {
     if (r.tokenCostDeltaUsd > 0) {

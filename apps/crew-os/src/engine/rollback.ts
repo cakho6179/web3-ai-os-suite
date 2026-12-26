@@ -55,6 +55,18 @@ export function computeDiffs(
   return diffs;
 }
 
+function sanitizePatch(patch: Record<string, unknown>): Record<string, unknown> {
+  const forbidden = new Set(["id", "__proto__", "constructor", "prototype"]);
+  const cleaned: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(patch)) {
+    if (forbidden.has(key)) {
+      throw new Error(`Forbidden patch field "${key}" cannot be mutated.`);
+    }
+    cleaned[key] = structuredClone(value);
+  }
+  return cleaned;
+}
+
 export function capturePreState(
   records: ProductionRecords,
   mutation: PlannedMutation
@@ -65,10 +77,11 @@ export function capturePreState(
       `Target record "${mutation.recordId}" not found in table "${mutation.table}"`
     );
   }
+  const safePatch = sanitizePatch(mutation.patch);
   const preSnapshot = structuredClone(existing);
   const projectedAfter = {
     ...structuredClone(existing),
-    ...structuredClone(mutation.patch),
+    ...safePatch,
   };
   const diffs = computeDiffs(mutation.table, mutation.recordId, preSnapshot, projectedAfter);
   return { preSnapshot, projectedAfter, diffs };
@@ -127,10 +140,17 @@ export function applyApprovedMutation(
     );
   }
 
+  if (JSON.stringify(currentRecord) !== JSON.stringify(approval.preSnapshot)) {
+    throw new Error(
+      `CONFLICT: Record "${approval.mutation.recordId}" in "${approval.mutation.table}" changed after approval snapshot was captured.`
+    );
+  }
+
+  const safePatch = sanitizePatch(approval.mutation.patch);
   const beforeState = structuredClone(currentRecord);
   const afterState = {
     ...structuredClone(currentRecord),
-    ...structuredClone(approval.mutation.patch),
+    ...safePatch,
   };
 
   replaceRecord(

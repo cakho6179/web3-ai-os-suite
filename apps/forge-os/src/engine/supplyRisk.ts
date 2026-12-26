@@ -30,6 +30,10 @@ function clamp(value: number, min = 0, max = 100): number {
   return Math.max(min, Math.min(max, value));
 }
 
+function scoreDefectPpm(defectPpm: number): number {
+  return defectPpm >= 1000 ? 6 : defectPpm >= 500 ? 4 : defectPpm >= 250 ? 2 : 0;
+}
+
 export function scoreBomItemRisk(
   item: BomItem,
   supplier: Supplier | undefined,
@@ -63,7 +67,7 @@ export function scoreBomItemRisk(
 
   // 5. Supplier quality reliability (0–6 pts)
   const defectPpm = supplier?.defectRatePpm ?? 400;
-  const qualityPoints = defectPpm >= 1000 ? 6 : defectPpm >= 500 ? 4 : defectPpm >= 250 ? 2 : 0;
+  const qualityPoints = scoreDefectPpm(defectPpm);
 
   // 6. CBAM primary data gap (0–6 pts)
   const cbamGap = item.cbamCovered && item.cbamActualFactorTco2ePerTonne <= 0;
@@ -123,7 +127,7 @@ export function scoreBomItemRisk(
         (alt.leadTimeDays >= 60 ? 24 : alt.leadTimeDays >= 45 ? 18 : alt.leadTimeDays >= 28 ? 10 : 4) +
         Math.round((altCorridor / 100) * 22) +
         (alt.tariffRatePct >= 20 ? 14 : alt.tariffRatePct >= 10 ? 10 : alt.tariffRatePct >= 4 ? 5 : 1) +
-        ((altSupplier?.defectRatePpm ?? 300) >= 1000 ? 6 : (altSupplier?.defectRatePpm ?? 300) >= 500 ? 4 : 1) +
+        scoreDefectPpm(altSupplier?.defectRatePpm ?? 400) +
         (alt.cbamCovered && alt.cbamActualFactorTco2ePerTonne <= 0 ? 6 : 0)
     );
 

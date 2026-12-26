@@ -243,8 +243,11 @@ export interface EcoProposedChange {
   newFreightUsd?: number;
   newLeadTimeDays: number;
   newTariffRatePct: number;
+  newWeightKg?: number;
   newCarbonKgPerUnit?: number;
+  newCbamCovered?: boolean;
   newCbamActualFactorTco2ePerTonne?: number;
+  newCbamDefaultFactorTco2ePerTonne?: number;
   newSourceCount?: number;
   obsoleteUnitsWrittenOff: number;
   effectiveQuantity?: number;

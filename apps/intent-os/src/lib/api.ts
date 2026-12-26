@@ -18,7 +18,13 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     },
     ...init,
   });
-  const json = (await res.json()) as ApiResponse<T>;
+  const raw = await res.text();
+  let json: ApiResponse<T>;
+  try {
+    json = JSON.parse(raw) as ApiResponse<T>;
+  } catch {
+    throw new Error(`Invalid JSON response (${res.status})`);
+  }
   if (!res.ok || !json.ok || json.data === undefined) {
     throw new Error(json.error ?? `HTTP ${res.status}`);
   }

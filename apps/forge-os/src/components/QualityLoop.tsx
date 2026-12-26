@@ -27,6 +27,9 @@ export function QualityLoop({ data, onStateUpdate, onSpawnEcoNavigate, onError }
         (i) => i.category !== "Sub-Assembly"
       )
     : [];
+  const effectivePartNumber = lotParts.some((p) => p.partNumber === partNumber)
+    ? partNumber
+    : (lotParts[0]?.partNumber ?? partNumber);
 
   const totalScrapUsd = data.defects.reduce((sum, d) => sum + d.scrapCostUsd, 0);
   const openCapas = data.capas.filter((c) => c.status === "open").length;
@@ -37,7 +40,7 @@ export function QualityLoop({ data, onStateUpdate, onSpawnEcoNavigate, onError }
     try {
       const res = await forgeApi.logDefect({
         lotId,
-        partNumber,
+        partNumber: effectivePartNumber,
         defectType,
         severity,
         unitsAffected: Number(unitsAffected),

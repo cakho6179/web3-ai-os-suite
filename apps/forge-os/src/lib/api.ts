@@ -66,7 +66,13 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
       ...(init?.headers ?? {}),
     },
   });
-  const body = (await res.json()) as ApiResponse<T>;
+  const raw = await res.text();
+  let body: ApiResponse<T>;
+  try {
+    body = JSON.parse(raw) as ApiResponse<T>;
+  } catch {
+    throw new Error(`Invalid JSON response (${res.status})`);
+  }
   if (!res.ok || !body.ok || body.data === undefined) {
     throw new Error(body.error ?? `Request failed (${res.status})`);
   }
