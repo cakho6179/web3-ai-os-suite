@@ -1,9 +1,28 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowUpRight, RefreshCw, ShieldCheck, Factory, Terminal } from "lucide-react";
+import {
+  ArrowUpRight,
+  Cpu,
+  Factory,
+  Landmark,
+  Layers,
+  RefreshCw,
+  ShieldAlert,
+  ShieldCheck,
+  Terminal,
+} from "lucide-react";
 import type { ApiResponse, SystemHealth } from "@hackathon/core";
 
+type SuiteKey = "web3-ai" | "enterprise-ai";
+
 interface OsDescriptor {
-  id: "crew-os" | "forge-os" | "intent-os";
+  id:
+    | "aegismesh-os"
+    | "sentineltwin-os"
+    | "curator-os"
+    | "crew-os"
+    | "forge-os"
+    | "intent-os";
+  suite: SuiteKey;
   name: string;
   tagline: string;
   aesthetic: string;
@@ -13,6 +32,7 @@ interface OsDescriptor {
   apiUrl: string;
   webPort: number;
   apiPort: number;
+  standards: string[];
   replaces: string;
   wedgeDemo: string;
   blueprintPath: string;
@@ -23,7 +43,89 @@ interface OsDescriptor {
 
 const SYSTEMS: OsDescriptor[] = [
   {
+    id: "aegismesh-os",
+    suite: "web3-ai",
+    name: "AegisMesh OS",
+    tagline: "Composable AgentOps, ERC-7579 Firewall & Verifiable x402 Escrow OS",
+    aesthetic: "Cryogenic Tactical Ledger",
+    accent: "var(--aegis)",
+    softBg: "var(--aegis-soft)",
+    webUrl: "http://localhost:5104",
+    apiUrl: "http://127.0.0.1:4104",
+    webPort: 5104,
+    apiPort: 4104,
+    standards: ["MCP", "x402", "ERC-8004", "ERC-7579", "ERC-7715", "EIP-712"],
+    replaces: "Raw LLM wallets + stateless pay-first x402 + ad-hoc agent scripts + blind signing",
+    wedgeDemo: "Multi-agent DAG + Rogue Sub-Agent Auto-Refund + Prompt-Injection Block (0x095ea7b3) + Time-Travel Replay",
+    blueprintPath: "docs/aegismesh-os/STARTUP_BLUEPRINT.md",
+    icon: Cpu,
+    modules: [
+      "Composable DAG Studio & Live Multi-Agent Runner",
+      "ERC-7579 / 7715 Policy Firewall & Kill Switch",
+      "Conditional x402 Escrow & Multi-Hop Split Engine",
+      "Pre-Flight EVM Balance-Diff & Time-Travel Replay Lab",
+      "ERC-8004 KYA Identity & Reputation Registry",
+      "Solc-Compiled Solidity 0.8.28 & SHA-256 Audit Vault",
+    ],
+    commands: ["pnpm dev:aegis:api", "pnpm dev:aegis:web"],
+  },
+  {
+    id: "sentineltwin-os",
+    suite: "web3-ai",
+    name: "SentinelTwin OS",
+    tagline: "Closed-Loop Digital Twin, AI Red-Team Swarm & Invariant Firewall OS",
+    aesthetic: "Adversarial War-Room Blueprint",
+    accent: "var(--sentinel)",
+    softBg: "var(--sentinel-soft)",
+    webUrl: "http://localhost:5105",
+    apiUrl: "http://127.0.0.1:4105",
+    webPort: 5105,
+    apiPort: 4105,
+    standards: ["Digital Twin", "Foundry PoC", "Solidity 0.8.28", "Safe MultiSend", "EIP-712"],
+    replaces: "Point-in-time manual audits + isolated fuzzing + reactive post-hack alerts + unverified upgrades",
+    wedgeDemo: "Unguarded Twin Exploited → Synthesize Invariant (0% FP / 200 Benign Tx) → HARD_REVERT Blocks Re-Attack ($0 Lost)",
+    blueprintPath: "docs/sentineltwin-os/STARTUP_BLUEPRINT.md",
+    icon: ShieldAlert,
+    modules: [
+      "Cross-Protocol Digital Twin & Contagion Graph",
+      "4-Agent AI Red-Team Swarm & Foundry PoC Lab",
+      "Invariant Synthesizer & 3-Target Compiler",
+      "Runtime Circuit-Breaker (Shadow / Rate-Limit / Hard-Revert)",
+      "Upgrade & Governance Gate (EIP-712 Clearance)",
+      "Emergency Safe Playbooks & Solidity Audit Vault",
+    ],
+    commands: ["pnpm dev:sentinel:api", "pnpm dev:sentinel:web"],
+  },
+  {
+    id: "curator-os",
+    suite: "web3-ai",
+    name: "CuratorOS",
+    tagline: "Institutional ERC-4626 Vault Curator & Explainable Risk-Ops OS",
+    aesthetic: "Swiss Institutional Quant Terminal",
+    accent: "var(--curator)",
+    softBg: "var(--curator-soft)",
+    webUrl: "http://localhost:5106",
+    apiUrl: "http://127.0.0.1:4106",
+    webPort: 5106,
+    apiPort: 4106,
+    standards: ["ERC-4626", "Morpho / Euler", "Timelock / Sentinel", "EIP-712", "Solidity 0.8.28"],
+    replaces: "Excel + Dune + manual Python risk scripts + opaque AI allocation bots + fragmented Multisig queues",
+    wedgeDemo: "Black-Swan (-25% Depeg / -65% Liq) → Unsafe 55% Blocked (422) → Sentinel Fast-Path Cuts Bad Debt to $0 + Verified EIP-712 Proof",
+    blueprintPath: "docs/curator-os/STARTUP_BLUEPRINT.md",
+    icon: Landmark,
+    modules: [
+      "Multi-Protocol ERC-4626 Vault Allocation Canvas",
+      "Composable Contagion & Black-Swan Stress Simulator",
+      "Multi-Agent Risk Intelligence & Rebalance Studio",
+      "Role-Aware Sentinel Fast-Path & Curator Timelock Console",
+      "EIP-712 Verifiable LP Transparency Proof Hub",
+      "Guardrail Policy Engine, Solidity & SHA-256 Audit Vault",
+    ],
+    commands: ["pnpm dev:curator:api", "pnpm dev:curator:web"],
+  },
+  {
     id: "crew-os",
+    suite: "enterprise-ai",
     name: "CrewOS",
     tagline: "Hybrid Human + AI Workforce Operating System",
     aesthetic: "Swiss Executive Control Plane",
@@ -33,6 +135,7 @@ const SYSTEMS: OsDescriptor[] = [
     apiUrl: "http://127.0.0.1:4101",
     webPort: 5101,
     apiPort: 4101,
+    standards: ["NHI IAM", "CaMeL Taint-Flow", "FinOps", "ISO 42001"],
     replaces: "n8n/Zapier + Jira + IAM Keys + Langfuse + Manual Slack Approvals + ISO 42001 Spreadsheets",
     wedgeDemo: "Simulate Prompt-Injection Taint Block + Runaway Cost Circuit-Breaker + 1-Click Rollback",
     blueprintPath: "docs/crew-os/STARTUP_BLUEPRINT.md",
@@ -49,6 +152,7 @@ const SYSTEMS: OsDescriptor[] = [
   },
   {
     id: "forge-os",
+    suite: "enterprise-ai",
     name: "ForgeOS",
     tagline: "AI-Native Hardware Manufacturing & Trade Compliance OS",
     aesthetic: "Industrial Blueprint Utilitarian",
@@ -58,6 +162,7 @@ const SYSTEMS: OsDescriptor[] = [
     apiUrl: "http://127.0.0.1:4102",
     webPort: 5102,
     apiPort: 4102,
+    standards: ["Digital Thread", "QMS/CAPA", "EU CBAM 2026", "§ 1592 Customs"],
     replaces: "Legacy PLM + Excel BOM + Email RFQ + Manual QC Spreadsheets + Customs/EU CBAM Dossiers",
     wedgeDemo: "BOM Alternate Swap Ripple + 3-Way Trade Doc Audit + EU CBAM 2026 Certificate Savings",
     blueprintPath: "docs/forge-os/STARTUP_BLUEPRINT.md",
@@ -74,6 +179,7 @@ const SYSTEMS: OsDescriptor[] = [
   },
   {
     id: "intent-os",
+    suite: "enterprise-ai",
     name: "IntentOS",
     tagline: "Agent-First Software Engineering Operating System",
     aesthetic: "Precision Dark Telemetry Studio",
@@ -83,6 +189,7 @@ const SYSTEMS: OsDescriptor[] = [
     apiUrl: "http://127.0.0.1:4103",
     webPort: 5103,
     apiPort: 4103,
+    standards: ["Executable Specs", "DAG Agents", "Behavioral Diff", "FinOps Gate"],
     replaces: "Jira + Confluence + Static PR Bots + Manual E2E QA + Disconnected On-Call Triage",
     wedgeDemo: "PR-418 Behavioral Diff (Hidden Coupon Bug + 5x Token Spike) + Verified Fix + Self-Heal PR",
     blueprintPath: "docs/intent-os/STARTUP_BLUEPRINT.md",
@@ -104,57 +211,82 @@ interface HealthState {
   auditEntries?: number;
   auditIntegrity?: boolean;
   aiMode?: string;
+  contractsCompiled?: number;
 }
 
-const COMPARISON_ROWS = [
+const WEB3_COMPARISON_ROWS = [
   {
     dimension: "Core System of Record",
-    crew: "Org + Agent Identities, SOPs & Sessions",
-    forge: "Live Multi-Level BOM, Suppliers & Lots",
-    intent: "Executable Specs, Architecture & Traces",
+    col1: "DAG Workflows, Session Policies, x402 Escrows & ERC-8004 Scores",
+    col2: "Cross-Protocol Dependency Graph, PoCs & Compiled Invariants",
+    col3: "ERC-4626 Vaults, Isolated Markets, Timelocks & Signed LP Proofs",
   },
   {
     dimension: "Primary Buyer",
-    crew: "COO / CTO / CISO (Mid-Market & Enterprise)",
-    forge: "VP Supply Chain / COO / Factory Exporter",
-    intent: "VP Engineering / CTO / Platform Lead",
+    col1: "Web3 AI Builders, DeFi Ops Teams & Agent Platforms",
+    col2: "DeFi Protocols, L2 Sequencers & Security Engineering Leads",
+    col3: "Risk Curators, DAO Treasuries & Fintech Earn Platforms",
   },
   {
-    dimension: "Defensible Switching Cost",
-    crew: "Policy rules, permissions & immutable audit trail",
-    forge: "Deep digital thread: BOM -> PO -> QMS -> CBAM",
-    intent: "Production trace invariants & living architecture",
+    dimension: "Deterministic Contract Layer",
+    col1: "ERC7579PolicyGuard + X402ConditionalEscrow + ERC8004AgentRegistry",
+    col2: "InvariantCircuitBreakerHook + ERC7579PolicyGuard",
+    col3: "GuardedERC4626Vault + ERC7579PolicyGuard",
   },
   {
-    dimension: "VN / ASEAN Unfair Advantage",
-    crew: "Moderate (global infra play)",
-    forge: "Very High (manufacturing & EU/US export corridor)",
-    intent: "Moderate (global PLG devtools play)",
+    dimension: "Flagship Safety Guarantee",
+    col1: "Prompt injections blocked off-LLM (<5ms) + auto-refund on failed verification",
+    col2: "0% benign false positives across 200 tx + HARD_REVERT blocks exploit ($0 lost)",
+    col3: "Guardrails reject unsafe concentration (422) + Sentinel cuts bad debt to $0",
   },
   {
     dimension: "Monetization Model",
-    crew: "Platform fee + Active Digital Teammates",
-    forge: "SKU/Factory SaaS + Compliance Dossiers",
-    intent: "Workspace base + Verification Credits",
+    col1: "B2B AgentOps SaaS + 5–20 bps conditional escrow fee",
+    col2: "TVL-tiered enterprise security ACV ($30K–$250K+/yr)",
+    col3: "Curator Workspace SaaS + optional AUM performance share",
+  },
+];
+
+const ENTERPRISE_COMPARISON_ROWS = [
+  {
+    dimension: "Core System of Record",
+    col1: "Org + Agent Identities, SOPs & Sessions",
+    col2: "Live Multi-Level BOM, Suppliers & Lots",
+    col3: "Executable Specs, Architecture & Traces",
+  },
+  {
+    dimension: "Primary Buyer",
+    col1: "COO / CTO / CISO (Mid-Market & Enterprise)",
+    col2: "VP Supply Chain / COO / Factory Exporter",
+    col3: "VP Engineering / CTO / Platform Lead",
+  },
+  {
+    dimension: "Defensible Switching Cost",
+    col1: "Policy rules, permissions & immutable audit trail",
+    col2: "Deep digital thread: BOM -> PO -> QMS -> CBAM",
+    col3: "Production trace invariants & living architecture",
+  },
+  {
+    dimension: "Monetization Model",
+    col1: "Platform fee + Active Digital Teammates",
+    col2: "SKU/Factory SaaS + Compliance Dossiers",
+    col3: "Workspace base + Verification Credits",
   },
 ];
 
 export function App() {
-  const [healthMap, setHealthMap] = useState<Record<string, HealthState>>({
-    "crew-os": { status: "checking" },
-    "forge-os": { status: "checking" },
-    "intent-os": { status: "checking" },
-  });
+  const [activeSuite, setActiveSuite] = useState<SuiteKey>("web3-ai");
+  const [healthMap, setHealthMap] = useState<Record<string, HealthState>>(() =>
+    Object.fromEntries(SYSTEMS.map((s) => [s.id, { status: "checking" as const }]))
+  );
   const [lastChecked, setLastChecked] = useState<string>("—");
   const pingSeqRef = useRef(0);
 
   const checkAllHealth = useCallback(async () => {
     const seq = ++pingSeqRef.current;
-    setHealthMap({
-      "crew-os": { status: "checking" },
-      "forge-os": { status: "checking" },
-      "intent-os": { status: "checking" },
-    });
+    setHealthMap(
+      Object.fromEntries(SYSTEMS.map((s) => [s.id, { status: "checking" as const }]))
+    );
 
     const entries = await Promise.all(
       SYSTEMS.map(async (sys): Promise<[string, HealthState]> => {
@@ -162,13 +294,11 @@ export function App() {
         const timer = setTimeout(() => controller.abort(), 2200);
         try {
           const res = await fetch(`${sys.apiUrl}/api/health`, { signal: controller.signal });
-          if (!res.ok) {
-            return [sys.id, { status: "error" }];
-          }
-          const payload = (await res.json()) as ApiResponse<SystemHealth>;
-          if (!payload.ok || !payload.data) {
-            return [sys.id, { status: "error" }];
-          }
+          if (!res.ok) return [sys.id, { status: "error" }];
+          const payload = (await res.json()) as ApiResponse<
+            SystemHealth & { contractsCompiled?: number }
+          >;
+          if (!payload.ok || !payload.data) return [sys.id, { status: "error" }];
           return [
             sys.id,
             {
@@ -176,6 +306,7 @@ export function App() {
               auditEntries: payload.data.auditEntries,
               auditIntegrity: payload.data.auditIntegrity,
               aiMode: payload.data.aiMode,
+              contractsCompiled: payload.data.contractsCompiled,
             },
           ];
         } catch {
@@ -195,42 +326,53 @@ export function App() {
     void checkAllHealth();
   }, [checkAllHealth]);
 
-  const onlineCount = Object.values(healthMap).filter((h) => h.status === "online").length;
+  const visibleSystems = SYSTEMS.filter((s) => s.suite === activeSuite);
+  const onlineTotal = Object.values(healthMap).filter((h) => h.status === "online").length;
+  const visibleOnline = visibleSystems.filter(
+    (s) => healthMap[s.id]?.status === "online"
+  ).length;
+  const comparisonRows =
+    activeSuite === "web3-ai" ? WEB3_COMPARISON_ROWS : ENTERPRISE_COMPARISON_ROWS;
 
   return (
     <main className="portal-shell">
       <header className="topbar">
         <div className="brand-row">
-          <div className="brand-mark">OS3</div>
+          <div className="brand-mark">OS6</div>
           <div>
-            <div className="brand-title">AI-Native Operating System Suite</div>
-            <div className="brand-sub">Compound Workspace Monorepo · @hackathon/core</div>
+            <div className="brand-title">AI-Native &amp; Web3 × AI Operating System Suite</div>
+            <div className="brand-sub">
+              Compound Workspace Monorepo · @hackathon/core · @hackathon/web3-core
+            </div>
           </div>
         </div>
         <button className="refresh-btn" type="button" onClick={() => void checkAllHealth()}>
           <RefreshCw size={13} />
-          Check Live APIs
+          Ping All 6 APIs
         </button>
       </header>
 
       <section className="hero">
         <div>
-          <p className="eyebrow">2026 Market-Gap Thesis · Three Complete Platforms</p>
-          <h1>Systems of Record, Action, and Trust — built end-to-end.</h1>
+          <p className="eyebrow">2026 Market-Gap Thesis · Six Complete Platforms</p>
+          <h1>Composable Workspaces &amp; Control Planes — built end-to-end.</h1>
         </div>
         <div>
           <p className="hero-copy">
-            Three standalone compound workspaces built on a shared SHA-256 hash-chained audit
-            ledger, atomic persistence, and deterministic safety engines. Zero chatbot wrappers.
+            Three new <strong>Web3 × AI Operating Systems</strong> backed by 5 real{" "}
+            <code>solc</code>-compiled Solidity 0.8.28 contracts, EIP-712 cryptographic proofs, and
+            deterministic guardrails — alongside three Enterprise AI-Native Operating Systems.
           </p>
           <div className="status-strip">
             <div className="stat-tile">
               <div className="stat-label">Workspaces</div>
-              <div className="stat-value">3 × 6 mods</div>
+              <div className="stat-value">6 × 6 mods</div>
             </div>
             <div className="stat-tile">
               <div className="stat-label">Live APIs</div>
-              <div className="stat-value">{onlineCount} / 3</div>
+              <div className="stat-value">
+                {onlineTotal} / 6
+              </div>
             </div>
             <div className="stat-tile">
               <div className="stat-label">Last Ping</div>
@@ -242,8 +384,36 @@ export function App() {
         </div>
       </section>
 
+      <nav className="suite-tabs" aria-label="Operating System Suites">
+        <button
+          type="button"
+          className={activeSuite === "web3-ai" ? "suite-tab suite-tab-active" : "suite-tab"}
+          onClick={() => setActiveSuite("web3-ai")}
+        >
+          <Layers size={14} />
+          Web3 × AI Composable Suite
+          <span className="suite-badge">
+            {SYSTEMS.filter((s) => s.suite === "web3-ai" && healthMap[s.id]?.status === "online").length}/3
+          </span>
+        </button>
+        <button
+          type="button"
+          className={activeSuite === "enterprise-ai" ? "suite-tab suite-tab-active" : "suite-tab"}
+          onClick={() => setActiveSuite("enterprise-ai")}
+        >
+          <ShieldCheck size={14} />
+          Enterprise AI-Native Suite
+          <span className="suite-badge">
+            {SYSTEMS.filter((s) => s.suite === "enterprise-ai" && healthMap[s.id]?.status === "online").length}/3
+          </span>
+        </button>
+        <span className="suite-hint">
+          Showing {visibleOnline} / {visibleSystems.length} live APIs in active suite
+        </span>
+      </nav>
+
       <section className="systems-grid" aria-label="Operating Systems">
-        {SYSTEMS.map((sys) => {
+        {visibleSystems.map((sys) => {
           const Icon = sys.icon;
           const health = healthMap[sys.id] ?? { status: "offline" };
           const pillClass =
@@ -287,6 +457,21 @@ export function App() {
                       Audit: {health.auditEntries ?? 0} ({health.auditIntegrity ? "valid" : "broken"})
                     </span>
                   )}
+                  {health.status === "online" && typeof health.contractsCompiled === "number" && (
+                    <span className="meta-chip">Solc: {health.contractsCompiled} contracts</span>
+                  )}
+                </div>
+
+                <div className="std-chips">
+                  {sys.standards.map((std) => (
+                    <span
+                      key={std}
+                      className="std-chip"
+                      style={{ background: sys.softBg, borderColor: sys.accent, color: sys.accent }}
+                    >
+                      {std}
+                    </span>
+                  ))}
                 </div>
 
                 <p className="os-replaces">
@@ -319,28 +504,66 @@ export function App() {
         })}
       </section>
 
+      {activeSuite === "web3-ai" && (
+        <section className="section-block">
+          <div className="section-head">
+            <h2>Cross-OS Composability Architecture</h2>
+            <span className="brand-sub">Shared @hackathon/web3-core Protocol Stack</span>
+          </div>
+          <div className="compose-diagram">
+            <div className="compose-node" style={{ borderTopColor: "var(--curator)" }}>
+              <div className="compose-tag">CuratorOS (:5106)</div>
+              <div className="compose-title">ERC-4626 Rebalance &amp; Risk Proofs</div>
+              <div className="compose-sub">
+                Sentinel fast-path emits ABI calldata + EIP-712 proof signed by Curator/Sentinel keys
+              </div>
+            </div>
+            <div className="compose-arrow">→</div>
+            <div className="compose-node" style={{ borderTopColor: "var(--sentinel)" }}>
+              <div className="compose-tag">SentinelTwin OS (:5105)</div>
+              <div className="compose-title">Twin Attack &amp; Invariant Guard</div>
+              <div className="compose-sub">
+                Red-Team Swarm attacks forked state; compiles 0%-FP InvariantCircuitBreakerHook
+              </div>
+            </div>
+            <div className="compose-arrow">→</div>
+            <div className="compose-node" style={{ borderTopColor: "var(--aegis)" }}>
+              <div className="compose-tag">AegisMesh OS (:5104)</div>
+              <div className="compose-title">ERC-7579 Firewall &amp; x402 Escrow</div>
+              <div className="compose-sub">
+                Runs agents under off-LLM session limits, escrows USDC, splits payouts &amp; logs ERC-8004
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
+
       <section className="section-block">
         <div className="section-head">
           <h2>Strategic Positioning Matrix</h2>
-          <span className="brand-sub">Compound Platform Comparison</span>
+          <span className="brand-sub">
+            {activeSuite === "web3-ai" ? "Web3 × AI Composable Suite" : "Enterprise AI-Native Suite"}
+          </span>
         </div>
         <div className="matrix-wrap">
           <table>
             <thead>
               <tr>
                 <th>Dimension</th>
-                <th style={{ color: "var(--crew)" }}>CrewOS</th>
-                <th style={{ color: "var(--forge)" }}>ForgeOS</th>
-                <th style={{ color: "var(--intent)" }}>IntentOS</th>
+                {visibleSystems.map((sys) => (
+                  <th key={sys.id} style={{ color: sys.accent }}>
+                    {sys.name}
+                  </th>
+                ))}
               </tr>
             </thead>
             <tbody>
-              {COMPARISON_ROWS.map((row) => (
+              {comparisonRows.map((row) => (
                 <tr key={row.dimension}>
                   <td style={{ fontWeight: 600 }}>{row.dimension}</td>
-                  <td>{row.crew}</td>
-                  <td>{row.forge}</td>
-                  <td>{row.intent}</td>
+                  <td>{row.col1}</td>
+                  <td>{row.col2}</td>
+                  <td>{row.col3}</td>
                 </tr>
               ))}
             </tbody>
@@ -354,7 +577,7 @@ export function App() {
           <span className="brand-sub">Run any OS pair in two terminals</span>
         </div>
         <div className="cmd-grid">
-          {SYSTEMS.map((sys) => (
+          {visibleSystems.map((sys) => (
             <div key={sys.id} className="cmd-box">
               <div className="cmd-label">
                 {sys.name} · Web :{sys.webPort} / API :{sys.apiPort}
@@ -368,8 +591,11 @@ export function App() {
       </section>
 
       <footer className="footer">
-        <span>Shared kernel: @hackathon/core (AuditChain · JsonStore · AiAdapter)</span>
-        <span>Portal running on :5100 · Built with React 19 + Hono + Zod + TypeScript</span>
+        <span>
+          Shared kernels: @hackathon/core (AuditChain · JsonStore · AiAdapter) &amp;
+          @hackathon/web3-core (Solidity 0.8.28 · viem · EIP-712 · ERC-7579 · x402 · ERC-4626)
+        </span>
+        <span>Portal running on :5100 · React 19 + Hono + Zod + TypeScript</span>
       </footer>
     </main>
   );
