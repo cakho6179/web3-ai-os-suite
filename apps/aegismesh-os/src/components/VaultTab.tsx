@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Download, FileCode2, ShieldCheck } from "lucide-react";
+import { Check, Copy, Download, FileCode2, ShieldCheck } from "lucide-react";
 import type { AuditEntry, AuditVerificationResult } from "@hackathon/core";
 import type { ContractsBundleResponse } from "../shared/types.js";
 import { decisionBadgeClass, formatTime, shortHex } from "../client/format.js";
@@ -24,9 +24,20 @@ export function VaultTab({
     contracts[0]?.name ?? "ERC7579PolicyGuard"
   );
   const [codeView, setCodeView] = useState<"source" | "abi" | "selectors">("source");
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   const selected =
     contracts.find((c) => c.name === selectedContractName) ?? contracts[0];
+
+  const handleCopyArtifact = async (key: string, value: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedKey(key);
+      window.setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 1500);
+    } catch {
+      setCopiedKey(null);
+    }
+  };
 
   return (
     <div className="panel-grid">
@@ -84,11 +95,36 @@ export function VaultTab({
                   4-Byte Selectors
                 </button>
                 <button
+                  type="button"
                   className={`btn btn-sm ${codeView === "abi" ? "btn-cyan" : ""}`}
                   onClick={() => setCodeView("abi")}
                 >
                   ABI JSON
                 </button>
+                {codeView !== "selectors" && (
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() =>
+                      void handleCopyArtifact(
+                        `${selected.name}-${codeView}`,
+                        codeView === "source"
+                          ? selected.source
+                          : JSON.stringify(selected.abi, null, 2)
+                      )
+                    }
+                  >
+                    {copiedKey === `${selected.name}-${codeView}` ? (
+                      <>
+                        <Check size={12} aria-hidden="true" /> Copied
+                      </>
+                    ) : (
+                      <>
+                        <Copy size={12} aria-hidden="true" /> Copy {codeView === "source" ? ".sol" : "ABI"}
+                      </>
+                    )}
+                  </button>
+                )}
               </div>
             </div>
 

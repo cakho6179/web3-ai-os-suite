@@ -15,6 +15,13 @@ import {
   simulatePreflightBalanceDiff,
 } from "../src/engine/preflightReplay.js";
 import { createBaseSeedState } from "../src/server/seed.js";
+import {
+  computeMissionTour,
+  formatGas,
+  formatUnixTimestamp,
+  summarizeReceiptOutcome,
+  type MissionStepId,
+} from "../src/client/telemetry.js";
 import type {
   AegisEvmStatusResponse,
   AegisMeshSnapshot,
@@ -739,5 +746,50 @@ describe("AegisMesh OS — Production v2 (Real EVM, Live x402, AI Architect, Mid
       body: JSON.stringify({ prompt: "Authorized test security audit $80" }),
     });
     expect(authorizedRes.status).toBe(201);
+  });
+});
+
+describe("AegisMesh OS — UI Telemetry & Mission Tour Helpers", () => {
+  it("computes live 4-step mission tour progress ignoring static seed runs", () => {
+    const seed = createBaseSeedState();
+    const seededOnlyTour = computeMissionTour({
+      runs: seed.runs,
+      escrows: seed.escrows,
+      sessionCompleted: new Set<MissionStepId>(),
+    });
+    expect(seededOnlyTour.completedCount).toBe(0);
+    expect(seededOnlyTour.totalCount).toBe(4);
+    expect(seededOnlyTour.percent).toBe(0);
+
+    const liveInjRun: WorkflowRunRecord = {
+      ...seed.runs[0]!,
+      id: "run-live-inj-999",
+      mode: "prompt_injection",
+      status: "BLOCKED_FIREWALL",
+    };
+
+    const partialTour = computeMissionTour({
+      runs: [liveInjRun, ...seed.runs],
+      escrows: seed.escrows,
+      sessionCompleted: new Set<MissionStepId>(["verified_dag", "x402_handshake"]),
+    });
+    expect(partialTour.steps.find((s) => s.id === "verified_dag")?.done).toBe(true);
+    expect(partialTour.steps.find((s) => s.id === "x402_handshake")?.done).toBe(true);
+    expect(partialTour.steps.find((s) => s.id === "prompt_injection")?.done).toBe(true);
+    expect(partialTour.steps.find((s) => s.id === "rogue_refund")?.done).toBe(false);
+    expect(partialTour.completedCount).toBe(3);
+    expect(partialTour.percent).toBe(75);
+  });
+
+  it("formats EVM gas, unix timestamps, and revert summaries safely", () => {
+    expect(formatGas("142850")).toBe("142,850");
+    expect(formatGas("not-a-number")).toBe("not-a-number");
+    expect(formatUnixTimestamp(1735200000)).toBe("2024-12-26 08:00:00Z");
+    expect(formatUnixTimestamp(0)).toBe("n/a");
+    expect(summarizeReceiptOutcome("SUCCESS")).toBe("MINED · SUCCESS");
+    expect(summarizeReceiptOutcome("REVERTED", "SelectorNotAllowed")).toBe(
+      "REVERTED · SelectorNotAllowed"
+    );
+    expect(summarizeReceiptOutcome("REVERTED")).toBe("REVERTED");
   });
 });
