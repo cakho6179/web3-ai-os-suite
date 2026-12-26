@@ -149,13 +149,14 @@ export function StressSimulatorTab({ vault, busy, onRunStress, onGoAgents }: Pro
           <div className="panel-body stack-md">
             <div className="grid-2">
               <div className="control-group">
-                <label className="control-label">
+                <label className="control-label" htmlFor="shock-depeg">
                   <span>Depeg-Sensitive Collateral Shock</span>
                   <span className="mono" style={{ color: "var(--crimson)", fontWeight: 600 }}>
                     -{collateralDepegPct}%
                   </span>
                 </label>
                 <input
+                  id="shock-depeg"
                   type="range"
                   min={0}
                   max={60}
@@ -167,13 +168,14 @@ export function StressSimulatorTab({ vault, busy, onRunStress, onGoAgents }: Pro
               </div>
 
               <div className="control-group">
-                <label className="control-label">
+                <label className="control-label" htmlFor="shock-eth">
                   <span>ETH / Blue-Chip Market Crash</span>
                   <span className="mono" style={{ color: "var(--amber)", fontWeight: 600 }}>
                     -{ethCrashPct}%
                   </span>
                 </label>
                 <input
+                  id="shock-eth"
                   type="range"
                   min={0}
                   max={70}
@@ -185,13 +187,14 @@ export function StressSimulatorTab({ vault, busy, onRunStress, onGoAgents }: Pro
               </div>
 
               <div className="control-group">
-                <label className="control-label">
+                <label className="control-label" htmlFor="shock-dex">
                   <span>DEX Liquidation Depth Drop</span>
                   <span className="mono" style={{ color: "var(--crimson)", fontWeight: 600 }}>
                     -{dexLiquidityDropPct}%
                   </span>
                 </label>
                 <input
+                  id="shock-dex"
                   type="range"
                   min={0}
                   max={90}
@@ -203,13 +206,14 @@ export function StressSimulatorTab({ vault, busy, onRunStress, onGoAgents }: Pro
               </div>
 
               <div className="control-group">
-                <label className="control-label">
+                <label className="control-label" htmlFor="shock-whale">
                   <span>Whale / Fintech Redemption Wave</span>
                   <span className="mono" style={{ color: "var(--cobalt)", fontWeight: 600 }}>
                     {whaleRedemptionPct}% TVL
                   </span>
                 </label>
                 <input
+                  id="shock-whale"
                   type="range"
                   min={0}
                   max={60}
@@ -446,6 +450,73 @@ export function StressSimulatorTab({ vault, busy, onRunStress, onGoAgents }: Pro
                     {fmtUsd(res.liquidityGapUsd, true)}
                   </span>
                 </div>
+
+                {/* Per-Market Contagion Slippage & Bad Debt SVG */}
+                <hr className="divider" />
+                <div className="kpi-label">Per-Market Contagion Exposure</div>
+                <svg
+                  viewBox="0 0 360 156"
+                  width="100%"
+                  role="img"
+                  aria-label="Per-market bad debt and slippage contagion chart"
+                  style={{ display: "block" }}
+                >
+                  {(() => {
+                    const maxDebt = Math.max(
+                      1,
+                      ...res.markets.map((m) => m.badDebtUsd)
+                    );
+                    return res.markets.map((m, idx) => {
+                      const y = 8 + idx * 29;
+                      const debtBar = (m.badDebtUsd / maxDebt) * 165;
+                      const shortName =
+                        m.label.split("·")[1]?.trim().split("/")[0]?.trim() ??
+                        m.label.slice(0, 12);
+                      return (
+                        <g key={m.marketId}>
+                          <text
+                            x={82}
+                            y={y + 13}
+                            textAnchor="end"
+                            fontSize="10.5"
+                            fontWeight={600}
+                            fill="#0f2537"
+                            fontFamily="IBM Plex Sans, sans-serif"
+                          >
+                            {shortName}
+                          </text>
+                          <rect
+                            x={88}
+                            y={y + 2}
+                            width={165}
+                            height={14}
+                            fill="#edeae2"
+                            rx={1}
+                          />
+                          <rect
+                            x={88}
+                            y={y + 2}
+                            width={Math.max(m.badDebtUsd > 0 ? 4 : 0, debtBar)}
+                            height={14}
+                            fill={m.badDebtUsd > 0 ? "#b91c1c" : "#047857"}
+                            rx={1}
+                          />
+                          <text
+                            x={260}
+                            y={y + 13}
+                            fontSize="10"
+                            fill={m.badDebtUsd > 0 ? "#b91c1c" : "#43515e"}
+                            fontFamily="IBM Plex Mono, monospace"
+                          >
+                            {m.badDebtUsd > 0
+                              ? `${fmtUsd(m.badDebtUsd, true)}`
+                              : `${m.liquidationSlippagePct.toFixed(1)}% slip`}
+                          </text>
+                        </g>
+                      );
+                    });
+                  })()}
+                </svg>
               </div>
             )}
           </div>

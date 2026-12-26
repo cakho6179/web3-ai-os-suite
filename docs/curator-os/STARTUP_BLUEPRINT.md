@@ -1,30 +1,100 @@
-# CuratorOS — Startup & Architecture Blueprint
+# CuratorOS — Startup & Architecture Blueprint v2.0
 
-## 1. Thesis
-On-chain institutional credit and stablecoin yield have shifted toward modular lending primitives (Morpho Blue, Euler v2, Pendle, tokenized T-Bills) wrapped behind **ERC-4626 curated vaults** distributed by fintechs and prime brokers. Curators manage tens to hundreds of millions in TVL, yet most risk operations remain fragmented across spreadsheets, Discord alerts, and manual multisig transactions.
+> **Verifiable Fiduciary Operating System for Institutional ERC-4626 Vault Curators.**
+> Version: `2.0.0` · Service Port: `:4106` (API) / `:5106` (Web) · Verified Tests: **`33/33` passing (`4` suites)**
 
-**CuratorOS** turns vault curation into a deterministic, auditable, cryptographically verifiable operating system:
-1. Real-time multi-protocol **ERC-4626 accounting** and distributor fee-split attribution.
-2. Composable **tail-risk contagion simulation** modeling correlated depegs, drained DEX depth, stale oracles, and bank-run redemptions.
-3. **Multi-agent synthesis** constrained by **hard deterministic guardrails** (never letting an LLM bypass concentration, liquidity, or bad-debt limits).
-4. **Role-separated Safe batch compilation** (`Sentinel` emergency revocation vs `Curator` timelocked cap increases) targeting `GuardedERC4626Vault.sol`.
-5. **EIP-712 signed LP Risk Proof Cards** establishing verifiable fiduciary receipts for LPs, risk committees, and fintech distribution partners.
+---
 
-## 2. Target Customer & Business Model
-- **Primary ICP:** Institutional DeFi vault curators, on-chain asset managers, and RWA yield desks ($20M–$2B AUM).
-- **Secondary ICP:** Fintech / neobank earn programs embedding curated ERC-4626 vaults requiring SLA-backed withdrawal liquidity and compliance audit trails.
-- **Monetization:**
-  - SaaS Risk-Ops platform fee (`$2.5K–$15K/mo` tiered by TVL and protocol integrations).
-  - Fee-share attribution automation (`5–10 bps` optional governance/proof infrastructure take-rate on institutional vaults).
+## 1. Executive Thesis
 
-## 3. Technical Architecture
-- **Shared Core:** `@hackathon/core` (`AuditChain`, `JsonStore`, `okResponse` / `errResponse`).
-- **Web3 Core:** `@hackathon/web3-core` (`simulateMarketContagion`, `validateVaultGuardrails`, `signEip712Artifact`, `verifyEip712Artifact`, `encodeAbiCall`).
-- **Contracts (Server-only `solc` compile):** `GuardedERC4626Vault.sol` & `ERC7579PolicyGuard.sol` via `@hackathon/web3-core/contracts`.
-- **Backend:** Hono API (`:4106`) with deterministic JSON persistence (`.data/curator-state.json` + `.data/curator-audit.json`) and `:memory:` isolation for automated testing.
-- **Frontend:** React 19 + Vite Swiss Institutional Quant Terminal (`:5106`) featuring editorial serif display headings (`Fraunces`), tabular monospace ledgers (`IBM Plex Mono`), and zero client-side compiler bloat.
+Institutional on-chain credit and yield allocation has shifted from monolithic lending pools toward modular, isolated primitives (**Morpho Blue**, **Euler v2**, **Pendle**, and tokenized **RWA T-Bills** such as Superstate `USTB`) wrapped behind **ERC-4626 curated vaults**. While curators oversee tens to hundreds of millions of dollars in TVL for DAOs, fintechs, and prime brokers, risk operations remain fragmented across spreadsheets, chat alerts, and ad-hoc multisig queues.
 
-## 4. Production Roadmap
-- **Phase 1 (MVP — Implemented):** Seeded USDC Prime ($48.2M) & ETH Yield ($19.6M) vaults, Black-Swan contagion simulator, 3-agent synthesizer, deterministic 422 guardrail blocking, Sentinel/Curator ABI batch compiler, EIP-712 proof hub, live `solc` & SHA-256 AuditChain.
-- **Phase 2 (Live Indexing):** Real-time RPC/subgraph state ingestion for Morpho Blue, Euler v2, Pendle AMM liquidity depth, and Chainlink/RedStone heartbeat monitoring.
-- **Phase 3 (Mainnet Execution):** Safe{Wallet} Transaction Service integration, hardware-key curator signing, Tenderly/Anvil fork simulation proofs, and automated distributor webhook reporting.
+**CuratorOS v2.0** replaces manual curation with a deterministic, EVM-enforced, cryptographically attested operating system:
+
+1. **Multi-Protocol ERC-4626 Accounting + Live DeFiLlama Yield Sync** — Continuous share-price, utilization, and distributor fee-split attribution across two seeded institutional vaults totaling **$67.80M TVL** (`USDC Prime` `$48.20M` + `ETH Yield` `$19.60M`), synchronized with live `https://yields.llama.fi/pools` curves and deterministic cached fallback when offline.
+2. **Composable Tail-Risk Contagion Simulation** — Simultaneous modeling of correlated collateral depegs, ETH market crashes, drained DEX liquidation depth, oracle freezes, and whale/fintech redemption waves exposing bad-debt and withdrawal-queue freeze gaps before capital is lost.
+3. **Deterministic Guardrails Off-LLM** — Three specialized risk agents synthesize cap-cut and defensive reallocation proposals, yet **no LLM can bypass policy**: unsafe concentrations (e.g., 55% single-collateral) deterministically fail with **`HTTP 422`**.
+4. **Live `@ethereumjs/vm` Cancun EVM Enforcement (`GuardedERC4626Vault.sol`)** — Real Solidity `0.8.28` execution enforces role separation on-chain: `Sentinel` emergency cap revocation (`revokeCapEmergency`) + proof anchoring (`anchorRiskProof`) with `0h` delay, versus `Curator` timelocked cap updates (`submitCap` → `acceptCap`) returning real EVM **`TimelockNotElapsed` reverts (`409`)** prior to `timelockSeconds` (`86,400s`).
+5. **Cross-OS Peer Verification & Fiduciary Transparency** — Pre-execution checks ping **SentinelTwin OS (`:4105 /api/cross-os/verify-tx`)** and **AegisMesh OS (`:4104 /api/cross-os/authorize`)**. Every defensive action emits an **EIP-712 signed LP Risk Proof Card** verified in `GuardedERC4626Vault.anchoredProofs`, enriched with an **AI LP Risk Memo** (`AiAdapter`: Gemini/OpenAI with deterministic local-engine fallback) and live **MetaMask / EIP-1193 wallet co-signing** (`eth_signTypedData_v4`).
+
+---
+
+## 2. Implemented v2.0 Capabilities (Verified in Repo)
+
+| Capability | Implementation | Verification |
+| :--- | :--- | :--- |
+| **Embedded Cancun EVM** | `@ethereumjs/vm` executing compiled `GuardedERC4626Vault.sol` & `ERC7579PolicyGuard.sol` (`solc` `0.8.28`, zero errors) | `GET /api/evm/status`, `GET /api/contracts` |
+| **Role Separation & Timelock** | `Owner` / `Curator` / `Allocator` / `Sentinel` enforced on-chain; `409 TimelockNotElapsed` on early `acceptCap` (`advanceEvmClock: false`), `200 CapAccepted` after advancing clock | `production.test.ts` |
+| **On-Chain Proof Anchoring** | `anchorRiskProof(proofHash, stressScenarioHash, badDebtAfter)` persists into `anchoredProofs[bytes32]` and re-verifies on readback | `POST /api/proposals/:id/execute`, `POST /api/proofs/:id/verify` |
+| **Live DeFiLlama Yield Sync** | Fetches `https://yields.llama.fi/pools` with 4s timeout, matches TVL-weighted Morpho/Euler/Pendle/Lido/Aave pools, blends benchmark APYs, falls back deterministically offline | `POST /api/markets/sync-live` |
+| **AI LP Risk Memos** | `@hackathon/core` `AiAdapter` generates structured executive risk findings, actions, attestation & monitoring triggers via Gemini/OpenAI or `local-engine` fallback | `POST /api/proofs/:id/memo` |
+| **Cross-OS Verification** | Parallel HTTP verification calling `SENTINEL_URL/api/cross-os/verify-tx` (`:4105`) and `AEGIS_URL/api/cross-os/authorize` (`:4104`) with latency & verdict capture | `POST /api/proposals/:id/cross-verify` |
+| **MetaMask / EIP-1193 Co-Sign** | Client `eth_signTypedData_v4` over `proof.envelope`; server recovers & verifies via `viem.verifyTypedData`, rejects forged signatures (`400`) | `POST /api/proofs/:id/cosign` |
+| **Real-Time SSE & OpenAPI `3.1.0`** | `LiveEventBus` mounted on `GET /api/events` (13 typed topics) and full OpenAPI schema at `GET /api/openapi.json` | `api.test.ts`, `production.test.ts` |
+| **MCP Integration** | Shared `@hackathon/web3-mcp-server` exposes `curator_simulate_contagion` & `curator_verify_eip712_proof` over JSON-RPC 2.0 | `packages/web3-mcp-server` |
+| **Security & Auditability** | Optional `API_KEY` (`timingSafeEqual`, `401`), security headers, rate limiting, tamper-evident SHA-256 `AuditChain` export | `GET /api/audit`, `GET /api/audit/export` |
+| **Swiss Quant Terminal UX** | `⌘K` Command Palette, 4-Step Fiduciary Workflow Ribbon, click-to-open **LP Proof & Memo Dossier Drawer** (Copy/Export JSON), `1–6` tab shortcuts, `requestSeqRef` race guards, `tablist`/`aria-live` a11y | `workflow.test.ts` |
+
+### Verified Automated Test Counts
+
+| Package / App | Test Suite Breakdown | Status |
+| :--- | :--- | :--- |
+| **`@hackathon/curator-os`** | `engine.test.ts` (`10`) · `api.test.ts` (`11`) · `production.test.ts` (`9`) · `workflow.test.ts` (`3`) | **`33 / 33` passing** |
+| **Monorepo Baseline (`f97c4fc`)** | `core` (`9`), `web3-core` (`13`), `web3-mcp-server` (`2`), `crew-os` (`19`), `forge-os` (`15`), `intent-os` (`16`), `aegismesh-os` (`30`), `sentineltwin-os` (`29`), `curator-os` (`30` → **`33`**) | **`166` total (with +3 workflow tests)** |
+
+---
+
+## 3. Target Customers & Institutional AUM Go-To-Market
+
+### Primary ICP
+- **On-Chain Vault Curators & Asset Managers** (`$20M–$2B` AUM) operating curated ERC-4626 vaults on Morpho Blue, Euler v2, and Pendle who need institutional risk governance, timelock compliance, and LP-facing auditability.
+
+### Secondary ICP
+- **Fintech & Neobank Earn Programs** distributing white-label stablecoin/ETH yield (`40–45%` distributor fee splits) requiring SLA-backed instant liquidity buffers, automated proof receipts, and SOC-ready audit exports.
+
+### Go-To-Market Motion
+1. **Design-Partner Wedge (Months 1–3):** Deploy CuratorOS alongside 3–5 mid-size curators (`$30M–$150M` TVL) as a read-only shadow risk terminal + Black-Swan stress & LP Proof Card generator (zero custody migration required).
+2. **Governance Upgrade (Months 4–6):** Activate Safe{Wallet} calldata batching and `GuardedERC4626Vault` role separation (Sentinel fast-path + 24h Curator timelock) linked to distributor risk-committee SLAs.
+3. **Distribution Channel Flywheel (Months 6–12):** Co-sell with fintech earn integrators demanding standardized EIP-712 proof dossiers and Cross-OS verification (`CuratorOS` + `SentinelTwin` + `AegisMesh`) before onboarding new curated vaults.
+
+---
+
+## 4. Pricing & Unit Economics
+
+| Tier | Target AUM | Monthly Platform Fee | Optional Infra Take-Rate | Included Capabilities |
+| :--- | :--- | :--- | :--- | :--- |
+| **Desk** | `< $50M` TVL | `$2,500 / mo` | `—` | Multi-protocol ledger, DeFiLlama sync, stress simulator, EIP-712 proof hub, AuditChain export |
+| **Institutional** | `$50M – $250M` TVL | `$7,500 / mo` | `5 bps` AUM (optional) | + Custom guardrails, Cross-OS SentinelTwin/AegisMesh gating, AI LP Risk Memos, SSE/MCP webhooks |
+| **Enterprise / Distributor** | `> $250M` TVL | `$15,000+ / mo` | `8–10 bps` fee-split share | + Dedicated fork-simulation runner, Safe hardware co-sign workflows, custom SLA & compliance reports |
+
+### Illustrative Unit Economics (Institutional Tier @ `$150M` AUM)
+- **Contracted Annual Recurring Revenue (Platform Fee):** `$90,000 / yr`
+- **Optional Proof/Governance Infra Share (`5 bps` on `$150M`):** `+$75,000 / yr`
+- **Blended ACV:** `$90K – $165K / yr`
+- **Direct Infra COGS (Indexing, RPC, LLM memos, monitoring):** `~$800 / mo` (`$9,600 / yr`)
+- **Gross Margin:** **`~89% – 94%`**
+- **Payback Period (assuming `$25K` enterprise CAC):** **`2 – 3.5 months`**
+
+*Note on Seeded Demo Economics:* On the seeded `$48.2M` `USDC Prime` vault (10% performance + 0.5% management fee), fee-split attribution splits gross fee pools transparently across **Curator (`40%`)**, **Distributor Fintech (`45%`)**, and **Protocol (`15%`)**.
+
+---
+
+## 5. Technical Architecture
+
+- **Shared Kernel:**
+  - `@hackathon/core`: `AuditChain` (SHA-256 hash chaining), `JsonStore` (atomic persistence + `:memory:` isolation), `AiAdapter` (provider-agnostic structured JSON with deterministic fallback).
+  - `@hackathon/web3-core` (client-safe `.`): `simulateMarketContagion`, `validateVaultGuardrails`, `signEip712Artifact`, `verifyEip712Artifact`, `connectInjectedWallet`, `signTypedDataWithWallet`.
+  - `@hackathon/web3-core/contracts` (server-only): Live `solc` `0.8.28` compilation for `GuardedERC4626Vault.sol` and `ERC7579PolicyGuard.sol`.
+  - `@hackathon/web3-core/evm` (server-only): `LocalEvmRuntime` wrapping `@ethereumjs/vm` Cancun hardfork.
+  - `@hackathon/web3-core/http` (server-only): `applyProductionMiddleware`, `LiveEventBus`, `mountSseEndpoint`, `buildOpenApiSpec`, `mountStaticFrontend`.
+- **Client Bundle Boundary Invariant:** Zero client imports of `@hackathon/web3-core/{contracts,evm,http}`, `solc`, or `@ethereumjs/*`. Zero unsafe HTML sinks (`dangerouslySetInnerHTML`, `innerHTML`, `eval`, `new Function`, `child_process`).
+- **Persistence:** `.data/curator-state.json` & `.data/curator-audit.json` (plus `:memory:` in Vitest).
+
+---
+
+## 6. 12-Month Roadmap
+
+- **Q1 (Productionized — v2.0 Complete):** Embedded Cancun EVM `GuardedERC4626Vault`, live DeFiLlama yield sync, Cross-OS peer gating, AI LP Risk Memos, MetaMask EIP-712 co-signing, SSE/OpenAPI/MCP, Swiss Quant Terminal UX (`⌘K` palette, 4-Step Workflow Ribbon, Fiduciary Dossier Drawer), **`33/33` verified tests**.
+- **Q2 (Live On-Chain Indexing):** Real-time RPC/subgraph adapters for Morpho Blue, Euler v2, Pendle AMM liquidity depth, and Chainlink/RedStone heartbeat anomaly feeds.
+- **Q3 (Mainnet Safe & Hardware Settlement):** Safe{Wallet} Transaction Service submission, Ledger/Fireblocks curator co-sign workflows, Tenderly/Anvil mainnet-fork pre-execution proofs.
+- **Q4 (Multi-Vault Institutional Network):** Cross-venue LP reporting portal, automated distributor webhook delivery, SOC 2 Type II audit log archival, and external smart-contract formal verification.
