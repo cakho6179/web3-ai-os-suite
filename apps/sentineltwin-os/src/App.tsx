@@ -1,14 +1,18 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
+  AlertTriangle,
+  Command,
   Cpu,
   FileCode2,
   Flame,
   GitPullRequest,
+  RefreshCw,
   Shield,
   ShieldAlert,
   Sparkles,
   Wallet,
+  X,
 } from "lucide-react";
 import type { AuditEntry } from "@hackathon/core";
 import {
@@ -18,11 +22,17 @@ import {
   type ConnectedWallet,
 } from "@hackathon/web3-core";
 import { sentinelApi } from "./client/api.js";
+import { CommandPalette, type CommandPaletteAction } from "./components/CommandPalette.js";
 import { ContagionGraphTab } from "./components/ContagionGraphTab.js";
 import { FirewallControlTab } from "./components/FirewallControlTab.js";
+import { ImmunityTourStrip } from "./components/ImmunityTourStrip.js";
 import { InvariantCompilerTab } from "./components/InvariantCompilerTab.js";
 import { PlaybooksVaultTab } from "./components/PlaybooksVaultTab.js";
 import { RedTeamSwarmTab } from "./components/RedTeamSwarmTab.js";
+import {
+  TraceInspectorDrawer,
+  type TraceInspectorPayload,
+} from "./components/TraceInspectorDrawer.js";
 import { UpgradeGateTab } from "./components/UpgradeGateTab.js";
 import { formatUsd, shortAddr } from "./shared/format.js";
 import type {
@@ -43,6 +53,26 @@ type TabId =
   | "upgrades"
   | "vault";
 
+const TAB_ORDER: TabId[] = [
+  "twin",
+  "redteam",
+  "invariants",
+  "firewall",
+  "upgrades",
+  "vault",
+];
+
+function isTypingElement(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName.toLowerCase();
+  return (
+    tag === "input" ||
+    tag === "textarea" ||
+    tag === "select" ||
+    target.isContentEditable
+  );
+}
+
 export default function App() {
   const [state, setState] = useState<SentinelTwinState | null>(null);
   const [contracts, setContracts] = useState<ContractsApiPayload | null>(null);
@@ -55,62 +85,126 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<TabId>("twin");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [inlineError, setInlineError] = useState<string | null>(null);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [inspectorPayload, setInspectorPayload] = useState<TraceInspectorPayload | null>(null);
+  const [autoAuditNonce, setAutoAuditNonce] = useState(0);
   const [toast, setToast] = useState<{ msg: string; kind: "info" | "success" | "error" } | null>(null);
+
+  const requestSeqRef = useRef(0);
+  const bootSeqRef = useRef(0);
+  const toastTimerRef = useRef<number | null>(null);
 
   const showToast = useCallback((msg: string, kind: "info" | "success" | "error" = "info") => {
     setToast({ msg, kind });
-    setTimeout(() => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
       setToast((prev) => (prev?.msg === msg ? null : prev));
+      toastTimerRef.current = null;
     }, 3600);
   }, []);
 
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
+
   const refreshAuditAndEvm = useCallback(async () => {
+    const seq = ++requestSeqRef.current;
     try {
       const [aud, evm] = await Promise.all([
         sentinelApi.getAudit(60),
         sentinelApi.getEvmStatus(),
       ]);
+      if (seq !== requestSeqRef.current) return;
       setAuditEntries(aud.entries);
       setEvmStatus(evm);
-    } catch {
-      // Handled by main fetch
+      setInlineError(null);
+    } catch (err) {
+      if (seq !== requestSeqRef.current) return;
+      setInlineError(
+        err instanceof Error ? err.message : "Failed to refresh EVM/audit telemetry."
+      );
+    }
+  }, []);
+
+  const loadBootstrap = useCallback(async () => {
+    const seq = ++bootSeqRef.current;
+    try {
+      const [st, ct, aud, evm] = await Promise.all([
+        sentinelApi.getState(),
+        sentinelApi.getContracts(),
+        sentinelApi.getAudit(60),
+        sentinelApi.getEvmStatus(),
+      ]);
+      if (seq !== bootSeqRef.current) return;
+      setState(st);
+      setContracts(ct);
+      setAuditEntries(aud.entries);
+      setEvmStatus(evm);
+      setError(null);
+      setInlineError(null);
+      void sentinelApi
+        .getLiveNetwork()
+        .then((net) => {
+          if (seq === bootSeqRef.current) setLiveNetwork(net);
+        })
+        .catch(() => {
+          // Optional external RPC probe
+        });
+    } catch (err) {
+      if (seq !== bootSeqRef.current) return;
+      setError(err instanceof Error ? err.message : "Failed to connect to SentinelTwin API (:4105)");
     }
   }, []);
 
   useEffect(() => {
-    let alive = true;
-    async function boot() {
-      try {
-        const [st, ct, aud, evm] = await Promise.all([
-          sentinelApi.getState(),
-          sentinelApi.getContracts(),
-          sentinelApi.getAudit(60),
-          sentinelApi.getEvmStatus(),
-        ]);
-        if (!alive) return;
-        setState(st);
-        setContracts(ct);
-        setAuditEntries(aud.entries);
-        setEvmStatus(evm);
-        setError(null);
-        void sentinelApi
-          .getLiveNetwork()
-          .then((net) => {
-            if (alive) setLiveNetwork(net);
-          })
-          .catch(() => {
-            // Optional external RPC probe
-          });
-      } catch (err) {
-        if (!alive) return;
-        setError(err instanceof Error ? err.message : "Failed to connect to SentinelTwin API (:4105)");
+    void loadBootstrap();
+  }, [loadBootstrap]);
+
+  // Global keyboard shortcuts: Ctrl+K/Cmd+K Command Palette, 1-6 tabs, Esc dismiss
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setPaletteOpen((open) => !open);
+        return;
       }
-    }
-    void boot();
-    return () => {
-      alive = false;
+      if (e.key === "Escape") {
+        if (paletteOpen) {
+          setPaletteOpen(false);
+        } else if (inspectorPayload) {
+          setInspectorPayload(null);
+        } else if (inlineError) {
+          setInlineError(null);
+        }
+        return;
+      }
+      if (
+        !paletteOpen &&
+        !inspectorPayload &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        !isTypingElement(e.target)
+      ) {
+        const idx = Number.parseInt(e.key, 10);
+        if (idx >= 1 && idx <= TAB_ORDER.length) {
+          const targetTab = TAB_ORDER[idx - 1];
+          if (targetTab) {
+            setActiveTab(targetTab);
+          }
+        }
+      }
     };
-  }, []);
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [paletteOpen, inspectorPayload, inlineError]);
 
   // Live SSE EventStream subscription
   useEffect(() => {
@@ -179,11 +273,15 @@ export default function App() {
     }
   };
 
-  const handleApplyShock = async (shock: ShockType) => {
+  const handleApplyShock = useCallback(async (shock: ShockType) => {
+    const seq = ++requestSeqRef.current;
     setBusy(true);
     try {
       const res = await sentinelApi.applyShock(shock);
-      setState(res.state);
+      if (seq === requestSeqRef.current) {
+        setState(res.state);
+        setInlineError(null);
+      }
       await refreshAuditAndEvm();
       showToast(
         shock === "none"
@@ -192,17 +290,23 @@ export default function App() {
         res.twin.status === "IMMUNIZED" ? "success" : shock === "none" ? "info" : "error"
       );
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Shock injection failed", "error");
+      const msg = err instanceof Error ? err.message : "Shock injection failed";
+      setInlineError(msg);
+      showToast(msg, "error");
     } finally {
       setBusy(false);
     }
-  };
+  }, [refreshAuditAndEvm, showToast]);
 
-  const handleRunSwarm = async (agentIds?: RedTeamAgentId[]) => {
+  const handleRunSwarm = useCallback(async (agentIds?: RedTeamAgentId[]) => {
+    const seq = ++requestSeqRef.current;
     setBusy(true);
     try {
       const res = await sentinelApi.runRedTeam(agentIds);
-      setState(res.state);
+      if (seq === requestSeqRef.current) {
+        setState(res.state);
+        setInlineError(null);
+      }
       await refreshAuditAndEvm();
       setActiveTab("redteam");
       showToast(
@@ -214,20 +318,26 @@ export default function App() {
         res.run.verdict === "IMMUNIZED" ? "success" : "error"
       );
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Red-Team run failed", "error");
+      const msg = err instanceof Error ? err.message : "Red-Team run failed";
+      setInlineError(msg);
+      showToast(msg, "error");
     } finally {
       setBusy(false);
     }
-  };
+  }, [refreshAuditAndEvm, showToast]);
 
-  const handleSynthesize = async (
+  const handleSynthesize = useCallback(async (
     findingId: string,
     enforcementMode: EnforcementMode = "HARD_REVERT"
   ) => {
+    const seq = ++requestSeqRef.current;
     setBusy(true);
     try {
       const res = await sentinelApi.synthesizeInvariant(findingId, enforcementMode);
-      setState(res.state);
+      if (seq === requestSeqRef.current) {
+        setState(res.state);
+        setInlineError(null);
+      }
       await refreshAuditAndEvm();
       setActiveTab("invariants");
       showToast(
@@ -235,67 +345,88 @@ export default function App() {
         "success"
       );
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Invariant synthesis failed", "error");
+      const msg = err instanceof Error ? err.message : "Invariant synthesis failed";
+      setInlineError(msg);
+      showToast(msg, "error");
     } finally {
       setBusy(false);
     }
-  };
+  }, [refreshAuditAndEvm, showToast]);
 
-  const handlePatchInvariant = async (
+  const handlePatchInvariant = useCallback(async (
     id: string,
     patch: { enforcementMode?: EnforcementMode; active?: boolean }
   ) => {
+    const seq = ++requestSeqRef.current;
     setBusy(true);
     try {
       const res = await sentinelApi.patchInvariant(id, patch);
-      setState(res.state);
+      if (seq === requestSeqRef.current) {
+        setState(res.state);
+        setInlineError(null);
+      }
       await refreshAuditAndEvm();
       showToast(
         `Synced ${res.invariant.id} -> ${res.invariant.enforcementMode} (${res.invariant.active ? "ON" : "OFF"}) on EVM`,
         res.invariant.enforcementMode === "HARD_REVERT" && res.invariant.active ? "success" : "info"
       );
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Failed to update invariant", "error");
+      const msg = err instanceof Error ? err.message : "Failed to update invariant";
+      setInlineError(msg);
+      showToast(msg, "error");
     } finally {
       setBusy(false);
     }
-  };
+  }, [refreshAuditAndEvm, showToast]);
 
-  const handleEvaluateUpgrade = async (id: string) => {
+  const handleEvaluateUpgrade = useCallback(async (id: string) => {
+    const seq = ++requestSeqRef.current;
     setBusy(true);
     try {
       const res = await sentinelApi.evaluateUpgrade(id);
-      setState(res.state);
+      if (seq === requestSeqRef.current) {
+        setState(res.state);
+        setInlineError(null);
+      }
       await refreshAuditAndEvm();
+      setActiveTab("upgrades");
       showToast(
         `${res.upgrade.code}: ${res.certificate.decision} (EIP-712 ${res.certificate.certificateId})`,
         res.certificate.decision === "APPROVED" ? "success" : "error"
       );
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Upgrade evaluation failed", "error");
+      const msg = err instanceof Error ? err.message : "Upgrade evaluation failed";
+      setInlineError(msg);
+      showToast(msg, "error");
     } finally {
       setBusy(false);
     }
-  };
+  }, [refreshAuditAndEvm, showToast]);
 
-  const handleExecutePlaybook = async (id: string) => {
+  const handleExecutePlaybook = useCallback(async (id: string) => {
+    const seq = ++requestSeqRef.current;
     setBusy(true);
     try {
       const res = await sentinelApi.executePlaybook(id);
-      setState(res.state);
+      if (seq === requestSeqRef.current) {
+        setState(res.state);
+        setInlineError(null);
+      }
       await refreshAuditAndEvm();
       showToast(
         `Executed ${res.playbook.code}: on-chain paused=${res.onChainPaused} (${res.playbook.safeBatchCalls.length} Safe calls)`,
         "success"
       );
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Playbook execution failed", "error");
+      const msg = err instanceof Error ? err.message : "Playbook execution failed";
+      setInlineError(msg);
+      showToast(msg, "error");
     } finally {
       setBusy(false);
     }
-  };
+  }, [refreshAuditAndEvm, showToast]);
 
-  const handleExportAudit = async () => {
+  const handleExportAudit = useCallback(async () => {
     try {
       const bundle = await sentinelApi.exportAudit();
       const blob = new Blob([JSON.stringify(bundle, null, 2)], {
@@ -309,9 +440,196 @@ export default function App() {
       URL.revokeObjectURL(url);
       showToast(`Exported ${bundle.entries.length} hash-chained audit entries.`, "success");
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Audit export failed", "error");
+      const msg = err instanceof Error ? err.message : "Audit export failed";
+      setInlineError(msg);
+      showToast(msg, "error");
     }
-  };
+  }, [showToast]);
+
+  const commandActions = useMemo<CommandPaletteAction[]>(() => {
+    const firstExploited =
+      state?.findings.find((f) => f.outcome === "EXPLOITED") ?? state?.findings[0] ?? null;
+    const pr94 = state?.upgrades.find((u) => u.code === "PR-94");
+    const upg42 = state?.upgrades.find((u) => u.code === "Upgrade-42");
+
+    return [
+      {
+        id: "act-shock-depeg",
+        label: "Inject Shock: stETH -18% Depeg",
+        description: "Trigger critical upstream Curve stETH liquidity depeg contagion across graph",
+        category: "Action",
+        tone: "red",
+        icon: "shock",
+        disabled: busy || !state,
+        onSelect: () => {
+          setActiveTab("twin");
+          void handleApplyShock("lst_depeg_18pct");
+        },
+      },
+      {
+        id: "act-shock-reset",
+        label: "Reset Twin to Baseline Fork",
+        description: "Clear active upstream shock and restore nominal fork snapshot",
+        category: "Action",
+        tone: "steel",
+        icon: "reset",
+        disabled: busy || !state,
+        onSelect: () => {
+          setActiveTab("twin");
+          void handleApplyShock("none");
+        },
+      },
+      {
+        id: "act-swarm",
+        label: "Launch 4-Agent Red-Team Swarm",
+        description: "Execute flash-loan, oracle, rounding reentrancy & governance raider agents",
+        category: "Action",
+        tone: "red",
+        icon: "swarm",
+        disabled: busy || !state,
+        onSelect: () => void handleRunSwarm(),
+      },
+      {
+        id: "act-synthesize",
+        label: "Synthesize HARD_REVERT Invariant",
+        description: firstExploited
+          ? `Compile 0% FP invariant from ${firstExploited.id} (${firstExploited.agentName}) & deploy on EVM`
+          : "Open Invariant Compiler to synthesize a guard rule from confirmed findings",
+        category: "Action",
+        tone: "emerald",
+        icon: "synthesize",
+        disabled: busy || !state,
+        onSelect: () => {
+          if (firstExploited) {
+            void handleSynthesize(firstExploited.id, "HARD_REVERT");
+          } else {
+            setActiveTab("invariants");
+          }
+        },
+      },
+      {
+        id: "act-reattack",
+        label: "Re-Attack Guarded Twin",
+        description: "Verify deployed HARD_REVERT hooks block exploits on-chain at $0 drained",
+        category: "Action",
+        tone: "emerald",
+        icon: "reattack",
+        disabled: busy || !state,
+        onSelect: () => void handleRunSwarm(),
+      },
+      {
+        id: "act-audit-vuln",
+        label: "Audit Vulnerable Solidity",
+        description: "Load VulnerableVaultDemo into Vault & run live solc + opcode audit",
+        category: "Audit",
+        tone: "amber",
+        icon: "solidity",
+        disabled: !state,
+        onSelect: () => {
+          setActiveTab("vault");
+          setAutoAuditNonce((n) => n + 1);
+        },
+      },
+      {
+        id: "act-eval-pr94",
+        label: "Evaluate PR-94 (Unsafe Upgrade)",
+        description: "Stress-test PR-94 via Red-Team Swarm & issue EIP-712 BLOCKED certificate",
+        category: "Audit",
+        tone: "red",
+        icon: "upgrade",
+        disabled: busy || !pr94,
+        onSelect: () => {
+          if (pr94) void handleEvaluateUpgrade(pr94.id);
+        },
+      },
+      ...(upg42
+        ? [
+            {
+              id: "act-eval-upg42",
+              label: "Evaluate Upgrade-42 (Safe Patch)",
+              description: "Verify hardened Upgrade-42 & issue EIP-712 APPROVED certificate",
+              category: "Audit" as const,
+              tone: "emerald" as const,
+              icon: "upgrade" as const,
+              disabled: busy,
+              onSelect: () => void handleEvaluateUpgrade(upg42.id),
+            },
+          ]
+        : []),
+      {
+        id: "act-export-audit",
+        label: "Export SHA-256 Audit Ledger JSON",
+        description: "Download hash-chained forensic audit bundle for compliance review",
+        category: "Audit",
+        tone: "steel",
+        icon: "export",
+        disabled: !state,
+        onSelect: () => void handleExportAudit(),
+      },
+      {
+        id: "nav-twin",
+        label: "Go to Digital Twin & Contagion",
+        description: "Cross-protocol dependency graph & shock injector",
+        category: "Navigation",
+        shortcut: "1",
+        icon: "tab-twin",
+        onSelect: () => setActiveTab("twin"),
+      },
+      {
+        id: "nav-redteam",
+        label: "Go to AI Red-Team Swarm",
+        description: "4-agent adversarial traces & Foundry PoCs",
+        category: "Navigation",
+        shortcut: "2",
+        icon: "tab-redteam",
+        onSelect: () => setActiveTab("redteam"),
+      },
+      {
+        id: "nav-invariants",
+        label: "Go to Invariant Compiler",
+        description: "200-tx benign replay & ABI calldata outputs",
+        category: "Navigation",
+        shortcut: "3",
+        icon: "tab-invariants",
+        onSelect: () => setActiveTab("invariants"),
+      },
+      {
+        id: "nav-firewall",
+        label: "Go to Runtime Firewall",
+        description: "SHADOW / RATE_LIMIT / HARD_REVERT live toggles",
+        category: "Navigation",
+        shortcut: "4",
+        icon: "tab-firewall",
+        onSelect: () => setActiveTab("firewall"),
+      },
+      {
+        id: "nav-upgrades",
+        label: "Go to Upgrade Gate",
+        description: "EIP-712 signed governance clearance certificates",
+        category: "Navigation",
+        shortcut: "5",
+        icon: "tab-upgrades",
+        onSelect: () => setActiveTab("upgrades"),
+      },
+      {
+        id: "nav-vault",
+        label: "Go to Playbooks & Solidity Vault",
+        description: "Emergency Safe pause, live solc auditor & RPC bytecode inspector",
+        category: "Navigation",
+        shortcut: "6",
+        icon: "tab-vault",
+        onSelect: () => setActiveTab("vault"),
+      },
+    ];
+  }, [
+    state,
+    busy,
+    handleApplyShock,
+    handleRunSwarm,
+    handleSynthesize,
+    handleEvaluateUpgrade,
+    handleExportAudit,
+  ]);
 
   if (error) {
     return (
@@ -321,7 +639,8 @@ export default function App() {
             API Link Interrupted
           </h2>
           <p className="mono" style={{ fontSize: 12, color: "var(--muted)" }}>{error}</p>
-          <button className="btn btn-red" onClick={() => window.location.reload()}>
+          <button className="btn btn-red" onClick={() => void loadBootstrap()}>
+            <RefreshCw size={13} />
             Retry Connection
           </button>
         </div>
@@ -386,6 +705,16 @@ export default function App() {
             <span className={`badge ${state.auditSummary.valid ? "emerald" : "red"}`}>
               AUDIT: {state.auditSummary.valid ? "OK" : "BROKEN"} ({state.auditSummary.count})
             </span>
+            <button
+              type="button"
+              className="btn btn-sm cmd-trigger-btn"
+              onClick={() => setPaletteOpen(true)}
+              aria-label="Open War-Room Command Palette"
+            >
+              <Command size={13} aria-hidden="true" />
+              <span>Commands</span>
+              <kbd className="cmd-kbd-mini">⌘K</kbd>
+            </button>
             <button
               className={`btn btn-sm ${wallet ? "btn-emerald" : ""}`}
               onClick={handleConnectWallet}
@@ -521,20 +850,64 @@ export default function App() {
         </div>
       </section>
 
+      {/* Inline Error / Retry Banner */}
+      {inlineError && (
+        <div className="inline-error-wrap" role="alert">
+          <div className="inline-error-banner">
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+              <AlertTriangle size={15} color="var(--red)" aria-hidden="true" />
+              <span className="mono">{inlineError}</span>
+            </span>
+            <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+              <button
+                type="button"
+                className="btn btn-sm btn-red"
+                onClick={() => void refreshAuditAndEvm()}
+              >
+                <RefreshCw size={12} />
+                Retry Sync
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => setInlineError(null)}
+                aria-label="Dismiss error banner"
+              >
+                <X size={12} />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Guided 4-Step Closed-Loop Immunity Tour Strip */}
+      <ImmunityTourStrip
+        twinStatus={state.twin.status}
+        attackRuns={state.attackRuns}
+        findings={state.findings}
+        invariants={state.invariants}
+        evmStatus={evmStatus}
+        onNavigate={(tab) => setActiveTab(tab)}
+      />
+
       {/* 6-Tab Navigation */}
-      <nav className="tab-bar" role="tablist">
-        {tabs.map((tab) => {
+      <nav className="tab-bar" role="tablist" aria-label="SentinelTwin OS Workspaces">
+        {tabs.map((tab, idx) => {
           const Icon = tab.icon;
           const active = activeTab === tab.id;
           return (
             <button
               key={tab.id}
+              id={`tab-${tab.id}`}
+              type="button"
               role="tab"
               aria-selected={active}
+              aria-controls={`panel-${tab.id}`}
               className={`tab-btn ${active ? "active" : ""}`}
               onClick={() => setActiveTab(tab.id)}
             >
-              <Icon size={14} />
+              <span className="tab-shortcut mono" aria-hidden="true">{idx + 1}</span>
+              <Icon size={14} aria-hidden="true" />
               {tab.label}
               {tab.count !== undefined && <span className="tab-count">{tab.count}</span>}
             </button>
@@ -543,10 +916,17 @@ export default function App() {
       </nav>
 
       {/* Main Workspace */}
-      <main className="war-main">
+      <main
+        id={`panel-${activeTab}`}
+        role="tabpanel"
+        aria-labelledby={`tab-${activeTab}`}
+        className="war-main"
+      >
         {activeTab === "twin" && (
           <ContagionGraphTab
             twin={state.twin}
+            attackRuns={state.attackRuns}
+            hardRevertCount={hardRevertCount}
             busy={busy}
             onApplyShock={handleApplyShock}
             onLaunchSwarm={() => handleRunSwarm()}
@@ -562,6 +942,7 @@ export default function App() {
             busy={busy}
             onRunSwarm={handleRunSwarm}
             onSynthesize={(fid) => handleSynthesize(fid, "HARD_REVERT")}
+            onInspectTrace={setInspectorPayload}
           />
         )}
 
@@ -571,6 +952,7 @@ export default function App() {
             invariants={state.invariants}
             busy={busy}
             onSynthesize={handleSynthesize}
+            onInspectTrace={setInspectorPayload}
           />
         )}
 
@@ -605,15 +987,35 @@ export default function App() {
             onExportAudit={handleExportAudit}
             onAuditComplete={() => void refreshAuditAndEvm()}
             onNotify={showToast}
+            onInspectTrace={setInspectorPayload}
+            autoAuditNonce={autoAuditNonce}
           />
         )}
       </main>
 
-      {toast && (
-        <div className={`toast ${toast.kind === "success" ? "success" : toast.kind === "error" ? "error" : ""}`}>
-          {toast.msg}
-        </div>
-      )}
+      <CommandPalette
+        open={paletteOpen}
+        actions={commandActions}
+        onClose={() => setPaletteOpen(false)}
+      />
+
+      <TraceInspectorDrawer
+        payload={inspectorPayload}
+        busy={busy}
+        onClose={() => setInspectorPayload(null)}
+        onSynthesize={(fid) => void handleSynthesize(fid, "HARD_REVERT")}
+      />
+
+      <div aria-live="polite" aria-atomic="true" className="toast-region">
+        {toast && (
+          <div
+            role={toast.kind === "error" ? "alert" : "status"}
+            className={`toast ${toast.kind === "success" ? "success" : toast.kind === "error" ? "error" : ""}`}
+          >
+            {toast.msg}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

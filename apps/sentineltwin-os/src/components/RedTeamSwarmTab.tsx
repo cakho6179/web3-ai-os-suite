@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Check, Copy, Cpu, Flame, ShieldAlert, ShieldCheck, Zap } from "lucide-react";
+import { Check, Copy, Cpu, ExternalLink, Flame, ShieldAlert, ShieldCheck, Zap } from "lucide-react";
 import { formatUsd, shortHex } from "../shared/format.js";
 import type {
   ExploitFinding,
@@ -8,6 +8,7 @@ import type {
   RedTeamAttackRun,
   SynthesizedInvariant,
 } from "../shared/types.js";
+import type { TraceInspectorPayload } from "./TraceInspectorDrawer.js";
 
 interface RedTeamSwarmTabProps {
   agents: RedTeamAgentProfile[];
@@ -17,6 +18,7 @@ interface RedTeamSwarmTabProps {
   busy: boolean;
   onRunSwarm: (agentIds?: RedTeamAgentId[]) => void;
   onSynthesize: (findingId: string) => void;
+  onInspectTrace?: (payload: TraceInspectorPayload) => void;
 }
 
 export function RedTeamSwarmTab({
@@ -27,6 +29,7 @@ export function RedTeamSwarmTab({
   busy,
   onRunSwarm,
   onSynthesize,
+  onInspectTrace,
 }: RedTeamSwarmTabProps) {
   const [selectedFindingId, setSelectedFindingId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -197,14 +200,36 @@ export function RedTeamSwarmTab({
                     </h3>
                     <p className="panel-sub">{activeFinding.summary}</p>
                   </div>
-                  <button
-                    className="btn btn-emerald btn-sm"
-                    disabled={busy}
-                    onClick={() => onSynthesize(activeFinding.id)}
-                  >
-                    <ShieldCheck size={13} />
-                    Synthesize HARD_REVERT
-                  </button>
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                    {onInspectTrace && (
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={() =>
+                          onInspectTrace({
+                            kind: "finding",
+                            title: activeFinding.title,
+                            subtitle: `${activeFinding.id} · ${activeFinding.runId} · ${activeFinding.agentName}`,
+                            finding: activeFinding,
+                            receipt: activeFinding.evmReceipt,
+                            foundryPoc: activeFinding.foundryPoc,
+                            revertError: activeFinding.revertError,
+                          })
+                        }
+                      >
+                        <ExternalLink size={12} />
+                        Inspect Drawer
+                      </button>
+                    )}
+                    <button
+                      className="btn btn-emerald btn-sm"
+                      disabled={busy}
+                      onClick={() => onSynthesize(activeFinding.id)}
+                    >
+                      <ShieldCheck size={13} />
+                      Synthesize HARD_REVERT
+                    </button>
+                  </div>
                 </div>
 
                 {/* Revert banner when blocked */}

@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   AlertTriangle,
   Check,
   Copy,
   Download,
+  ExternalLink,
   FileCode2,
   Globe,
   Lock,
@@ -23,6 +24,7 @@ import type {
   EmergencyPlaybook,
   SolidityAnalysisReport,
 } from "../shared/types.js";
+import type { TraceInspectorPayload } from "./TraceInspectorDrawer.js";
 
 interface PlaybooksVaultTabProps {
   playbooks: EmergencyPlaybook[];
@@ -34,6 +36,8 @@ interface PlaybooksVaultTabProps {
   onExportAudit: () => void;
   onAuditComplete?: () => void;
   onNotify?: (msg: string, kind?: "info" | "success" | "error") => void;
+  onInspectTrace?: (payload: TraceInspectorPayload) => void;
+  autoAuditNonce?: number;
 }
 
 const SAMPLE_MAINNET_ADDRESSES: Array<{ label: string; address: string }> = [
@@ -52,6 +56,8 @@ export function PlaybooksVaultTab({
   onExportAudit,
   onAuditComplete,
   onNotify,
+  onInspectTrace,
+  autoAuditNonce = 0,
 }: PlaybooksVaultTabProps) {
   const [selectedContractIdx, setSelectedContractIdx] = useState(0);
   const [contractView, setContractView] = useState<"selectors" | "source" | "abi">("selectors");
@@ -94,16 +100,16 @@ export function PlaybooksVaultTab({
     setSolidityError(null);
   };
 
-  const handleAnalyzeSolidity = async () => {
-    const trimmedName = customName.trim() || "CustomContract";
-    if (!customSource.trim()) {
+  const runSolidityAudit = useCallback(async (name: string, source: string) => {
+    const trimmedName = name.trim() || "CustomContract";
+    if (!source.trim()) {
       setSolidityError("Paste Solidity source code to compile and audit.");
       return;
     }
     setAnalyzingSolidity(true);
     setSolidityError(null);
     try {
-      const report = await sentinelApi.analyzeSolidity(trimmedName, customSource);
+      const report = await sentinelApi.analyzeSolidity(trimmedName, source);
       setSolidityReport(report);
       onAuditComplete?.();
       onNotify?.(
@@ -117,7 +123,16 @@ export function PlaybooksVaultTab({
     } finally {
       setAnalyzingSolidity(false);
     }
-  };
+  }, [onAuditComplete, onNotify]);
+
+  const handleAnalyzeSolidity = () => runSolidityAudit(customName, customSource);
+
+  useEffect(() => {
+    if (autoAuditNonce <= 0) return;
+    setCustomName("VulnerableVaultDemo");
+    setCustomSource(SAMPLE_VULNERABLE_SOLIDITY);
+    void runSolidityAudit("VulnerableVaultDemo", SAMPLE_VULNERABLE_SOLIDITY);
+  }, [autoAuditNonce, runSolidityAudit]);
 
   const handleInspectAddress = async () => {
     const addr = inspectAddress.trim();
@@ -213,15 +228,35 @@ export function PlaybooksVaultTab({
 
               {pb.safeBatchCalls.length > 0 && (
                 <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                  <div className="mono" style={{ fontSize: 10.5, color: "var(--muted)" }}>
-                    Safe Batch Tx Hash: {pb.safeBatchTxHash ? shortHex(pb.safeBatchTxHash) : "—"}
-                    {pb.evmReceipt ? (
-                      <>
-                        {" · "}EVM Tx:{" "}
-                        <span style={{ color: "var(--steel)" }}>{shortHex(pb.evmReceipt.txHash)}</span>
-                        {" "}({Number(pb.evmReceipt.gasUsed).toLocaleString()} gas)
-                      </>
-                    ) : null}
+                  <div className="mono" style={{ fontSize: 10.5, color: "var(--muted)", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                    <span>
+                      Safe Batch Tx Hash: {pb.safeBatchTxHash ? shortHex(pb.safeBatchTxHash) : "—"}
+                      {pb.evmReceipt ? (
+                        <>
+                          {" · "}EVM Tx:{" "}
+                          <span style={{ color: "var(--steel)" }}>{shortHex(pb.evmReceipt.txHash)}</span>
+                          {" "}({Number(pb.evmReceipt.gasUsed).toLocaleString()} gas)
+                        </>
+                      ) : null}
+                    </span>
+                    {pb.evmReceipt && onInspectTrace && (
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={() =>
+                          onInspectTrace({
+                            kind: "receipt",
+                            title: `${pb.code} · emergencyPause()`,
+                            subtitle: `Safe Batch ${pb.safeBatchTxHash ?? ""}`,
+                            receipt: pb.evmReceipt,
+                            calldata: pb.safeBatchCalls[0]?.data,
+                          })
+                        }
+                      >
+                        <ExternalLink size={11} />
+                        Inspect Receipt
+                      </button>
+                    )}
                   </div>
                   {pb.safeBatchCalls.map((call, idx) => (
                     <div
@@ -233,9 +268,20 @@ export function PlaybooksVaultTab({
                         fontSize: 11,
                       }}
                     >
-                      <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
                         <strong className="mono" style={{ color: "var(--ink)" }}>{call.label}</strong>
-                        <span className="mono" style={{ color: "var(--steel)" }}>{call.selector}</span>
+                        <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                          <span className="mono" style={{ color: "var(--steel)" }}>{call.selector}</span>
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            style={{ padding: "2px 6px", fontSize: 10 }}
+                            onClick={() => copyText(`${pb.id}-${idx}`, call.data)}
+                          >
+                            {copiedKey === `${pb.id}-${idx}` ? <Check size={10} /> : <Copy size={10} />}
+                            {copiedKey === `${pb.id}-${idx}` ? "Copied" : "Copy"}
+                          </button>
+                        </div>
                       </div>
                       <div className="mono" style={{ color: "var(--muted)", fontSize: 10, wordBreak: "break-all", marginTop: 2 }}>
                         {call.data.slice(0, 86)}…
