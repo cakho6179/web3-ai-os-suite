@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
-import { AlertTriangle, Play, Plus, ShieldAlert, ShieldCheck } from "lucide-react";
+import { AlertTriangle, Cpu, Play, Plus, ShieldAlert, ShieldCheck, Sparkles } from "lucide-react";
 import type {
+  AiArchitectResponse,
   ComposableWorkflow,
   CreateWorkflowInput,
   DagNode,
@@ -21,7 +22,14 @@ interface DagStudioTabProps {
   busy: boolean;
   onRunWorkflow: (workflowId: string, mode: WorkflowRunMode, policyId: string, verifierType: VerifierType) => Promise<void>;
   onCreateWorkflow: (input: CreateWorkflowInput) => Promise<void>;
+  onAiArchitect: (prompt: string, policyId?: string) => Promise<AiArchitectResponse | null>;
 }
+
+const ARCHITECT_PRESETS = [
+  "Security audit $120 with human guardian gate and fork simulation proof",
+  "DeFi arbitrage hedge $85 across DEX pools with slippage guard",
+  "Verified zkTLS intel feed synthesis $60 with schema proof",
+];
 
 export function DagStudioTab({
   workflows,
@@ -32,12 +40,17 @@ export function DagStudioTab({
   busy,
   onRunWorkflow,
   onCreateWorkflow,
+  onAiArchitect,
 }: DagStudioTabProps) {
   const [selectedWorkflowId, setSelectedWorkflowId] = useState<string>(workflows[0]?.id ?? "");
   const [selectedPolicyId, setSelectedPolicyId] = useState<string>(policies[0]?.id ?? "");
   const [verifierType, setVerifierType] = useState<VerifierType>(workflows[0]?.verifierType ?? "fork_sim_proof");
   const [selectedNode, setSelectedNode] = useState<DagNode | null>(null);
   const [showCreateForm, setShowCreateForm] = useState(false);
+
+  // AI Workflow Architect state
+  const [aiPrompt, setAiPrompt] = useState("");
+  const [lastAiResult, setLastAiResult] = useState<AiArchitectResponse | null>(null);
 
   // Create workflow form state
   const [wfName, setWfName] = useState("");
@@ -57,6 +70,20 @@ export function DagStudioTab({
     setSelectedWorkflowId(wf.id);
     setVerifierType(wf.verifierType);
     setSelectedNode(null);
+  };
+
+  const handleAiSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    const trimmed = aiPrompt.trim();
+    if (trimmed.length < 5) return;
+    const result = await onAiArchitect(trimmed, selectedPolicyId);
+    if (result) {
+      setLastAiResult(result);
+      setSelectedWorkflowId(result.workflow.id);
+      setVerifierType(result.workflow.verifierType);
+      setSelectedNode(null);
+      setAiPrompt("");
+    }
   };
 
   const handleCreateSubmit = async (e: FormEvent) => {
@@ -225,6 +252,56 @@ export function DagStudioTab({
             </div>
           </form>
         )}
+
+        <div className="ai-architect-box">
+          <form className="stack" style={{ gap: 8 }} onSubmit={handleAiSubmit}>
+            <div className="row between">
+              <div className="row" style={{ gap: 6 }}>
+                <Sparkles size={14} color="var(--cyan)" />
+                <strong className="mono" style={{ fontSize: "0.74rem", color: "var(--cyan)" }}>
+                  AI WORKFLOW ARCHITECT
+                </strong>
+                <span className="muted mono" style={{ fontSize: "0.66rem" }}>
+                  Synthesize &amp; deploy ERC-7579-bounded DAG via POST /api/workflows/ai-architect
+                </span>
+              </div>
+              {lastAiResult && (
+                <span className="badge badge-emerald">
+                  {lastAiResult.provider} · {lastAiResult.aiMode}
+                </span>
+              )}
+            </div>
+            <div className="row" style={{ flexWrap: "nowrap" }}>
+              <input
+                className="input"
+                value={aiPrompt}
+                onChange={(e) => setAiPrompt(e.target.value)}
+                minLength={5}
+                placeholder="Describe a multi-agent workflow (e.g. Security audit $120 with human gate)…"
+              />
+              <button
+                className="btn btn-cyan"
+                type="submit"
+                disabled={busy || aiPrompt.trim().length < 5}
+                style={{ whiteSpace: "nowrap" }}
+              >
+                <Sparkles size={13} /> Architect DAG
+              </button>
+            </div>
+            <div className="row">
+              {ARCHITECT_PRESETS.map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  className="prompt-chip"
+                  onClick={() => setAiPrompt(preset)}
+                >
+                  {preset}
+                </button>
+              ))}
+            </div>
+          </form>
+        </div>
 
         <div className="workflow-pills">
           {workflows.map((wf) => (
@@ -471,6 +548,51 @@ export function DagStudioTab({
                 </div>
               )}
             </div>
+
+            {latestRunForWf.evmReceipts && latestRunForWf.evmReceipts.length > 0 && (
+              <div className="panel-raised stack" style={{ gap: 7 }}>
+                <div className="row between">
+                  <span className="metric-label" style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+                    <Cpu size={12} color="var(--amber)" /> Real EVM Receipts ({latestRunForWf.evmReceipts.length})
+                  </span>
+                  {latestRunForWf.evmReceipts.some((r) => r.status === "REVERTED") ? (
+                    <span className="badge badge-crimson">
+                      REVERT DETECTED
+                    </span>
+                  ) : (
+                    <span className="badge badge-emerald">ALL MINED</span>
+                  )}
+                </div>
+                <div className="evm-receipt-list">
+                  {latestRunForWf.evmReceipts.map((receipt, idx) => (
+                    <div
+                      key={`${receipt.txHash}-${idx}`}
+                      className={`evm-receipt-item ${receipt.status === "REVERTED" ? "reverted" : ""}`}
+                    >
+                      <div className="row between">
+                        <strong style={{ color: receipt.status === "REVERTED" ? "#fecaca" : "var(--ink)" }}>
+                          {receipt.contractName}.{receipt.functionName}
+                        </strong>
+                        <span
+                          className={`badge ${
+                            receipt.status === "REVERTED" ? "badge-crimson" : "badge-emerald"
+                          }`}
+                        >
+                          {receipt.status === "REVERTED"
+                            ? receipt.decodedError ?? "REVERTED"
+                            : "SUCCESS"}
+                        </span>
+                      </div>
+                      <div className="muted" style={{ marginTop: 4, fontSize: "0.65rem" }}>
+                        tx {shortHex(receipt.txHash)} · blk #{receipt.blockNumber} · gas{" "}
+                        {Number(receipt.gasUsed).toLocaleString()}
+                        {receipt.selector ? ` · sel ${receipt.selector}` : ""}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}

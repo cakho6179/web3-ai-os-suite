@@ -16,15 +16,24 @@ import {
 } from "../src/engine/preflightReplay.js";
 import { createBaseSeedState } from "../src/server/seed.js";
 import type {
+  AegisEvmStatusResponse,
   AegisMeshSnapshot,
+  AiArchitectResponse,
   ComposableWorkflow,
   ContractsBundleResponse,
+  CrossOsAuthorizeResponse,
   EscalationApproval,
   ReplayDiffResult,
   SessionGrant7715,
   WorkflowRunRecord,
+  X402ChallengeInvoice,
 } from "../src/shared/types.js";
-import type { AgentCard8004, PolicyRule7579, X402EscrowRecord } from "@hackathon/web3-core";
+import type {
+  AgentCard8004,
+  EvmExecutionReceipt,
+  PolicyRule7579,
+  X402EscrowRecord,
+} from "@hackathon/web3-core";
 
 async function jsonOf<T>(res: Response): Promise<ApiResponse<T>> {
   return (await res.json()) as ApiResponse<T>;
@@ -451,5 +460,284 @@ describe("AegisMesh OS — Full API Integration (:memory:)", () => {
     const tampered = structuredClone(bundle.entries);
     tampered[0]!.summary = "TAMPERED";
     expect(AuditChain.verify(tampered).valid).toBe(false);
+  });
+});
+
+describe("AegisMesh OS — Production v2 (Real EVM, Live x402, AI Architect, Middleware)", () => {
+  it("GET /api/evm/status reports EthereumJS Cancun state, deployed contracts, balances, and ERC-8004 reputations", async () => {
+    const app = createApp({ dataDir: ":memory:" });
+    const res = await app.request("/api/evm/status");
+    expect(res.status).toBe(200);
+    const body = await jsonOf<AegisEvmStatusResponse>(res);
+    expect(body.ok).toBe(true);
+    expect(body.data?.hardfork.toLowerCase()).toContain("cancun");
+    expect(body.data?.blockNumber).toBeGreaterThan(0);
+    expect(body.data?.txCount).toBeGreaterThan(0);
+    expect(Number(body.data?.totalGasUsed)).toBeGreaterThan(0);
+    expect(body.data?.addresses.policyGuard).toMatch(/^0x[0-9a-fA-F]{40}$/);
+    expect(body.data?.addresses.conditionalEscrow).toMatch(/^0x[0-9a-fA-F]{40}$/);
+    expect(body.data?.addresses.agentRegistry).toMatch(/^0x[0-9a-fA-F]{40}$/);
+    expect(body.data?.principalUsdcBalance).toBe("10000000000");
+    expect(body.data?.agentReputations.length).toBe(4);
+    expect(body.data?.deployments.length).toBe(3);
+  });
+
+  it("enforces real EVM SelectorNotAllowed revert on unauthorized approve(0x095ea7b3)", async () => {
+    const app = createApp({ dataDir: ":memory:" });
+    // First test prompt_injection workflow run produces a real EVM revert receipt
+    const runRes = await app.request("/api/workflows/wf-yield-dag/run", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mode: "prompt_injection", policyId: "pol-strict" }),
+    });
+    expect(runRes.status).toBe(200);
+    const body = await jsonOf<{
+      run: WorkflowRunRecord;
+      evmReceipts: EvmExecutionReceipt[];
+    }>(runRes);
+    const revertReceipt = body.data?.evmReceipts.find((r) => r.status === "REVERTED");
+    expect(revertReceipt).toBeDefined();
+    expect(revertReceipt?.contractName).toBe("ERC7579PolicyGuard");
+    expect(revertReceipt?.functionName).toBe("validateExecution");
+    expect(revertReceipt?.decodedError).toContain("SelectorNotAllowed");
+    expect(revertReceipt?.txHash).toMatch(/^0x[0-9a-fA-F]{64}$/);
+  });
+
+  it("enforces real EVM SessionRevoked revert after emergency kill switch", async () => {
+    const app = createApp({ dataDir: ":memory:" });
+    const revokeRes = await app.request("/api/sessions/sess-seed-1/revoke", { method: "POST" });
+    expect(revokeRes.status).toBe(200);
+    const revokeBody = await jsonOf<{ evmReceipt: EvmExecutionReceipt }>(revokeRes);
+    expect(revokeBody.data?.evmReceipt.status).toBe("SUCCESS");
+    expect(revokeBody.data?.evmReceipt.functionName).toBe("revokeSessionKey");
+
+    const runRes = await app.request("/api/workflows/wf-yield-dag/run", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mode: "normal", policyId: "pol-strict" }),
+    });
+    expect(runRes.status).toBe(200);
+    const body = await jsonOf<{
+      run: WorkflowRunRecord;
+      evmReceipts: EvmExecutionReceipt[];
+    }>(runRes);
+    const revertReceipt = body.data?.evmReceipts.find((r) => r.status === "REVERTED");
+    expect(revertReceipt).toBeDefined();
+    expect(revertReceipt?.decodedError).toContain("SessionRevoked");
+  });
+
+  it("conserves exact micro-USDC escrow splits on real EthereumJS EVM storage", async () => {
+    const app = createApp({ dataDir: ":memory:" });
+    const before = await jsonOf<AegisEvmStatusResponse>(await app.request("/api/evm/status"));
+    const principalBefore = BigInt(before.data!.principalUsdcBalance);
+    const agentsBefore = Object.values(before.data!.agentUsdcBalances).reduce(
+      (sum, v) => sum + BigInt(v),
+      0n
+    );
+
+    const runRes = await app.request("/api/workflows/wf-intel-pipe/run", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mode: "normal", policyId: "pol-strict" }),
+    });
+    expect(runRes.status).toBe(200);
+    const runBody = await jsonOf<{
+      run: WorkflowRunRecord;
+      evmReceipts: EvmExecutionReceipt[];
+    }>(runRes);
+    expect(runBody.data?.evmReceipts.some((r) => r.functionName === "openEscrow" && r.status === "SUCCESS")).toBe(true);
+    expect(runBody.data?.evmReceipts.some((r) => r.functionName === "releaseWithSplit" && r.status === "SUCCESS")).toBe(true);
+
+    const after = await jsonOf<AegisEvmStatusResponse>(await app.request("/api/evm/status"));
+    const principalAfter = BigInt(after.data!.principalUsdcBalance);
+    const agentsAfter = Object.values(after.data!.agentUsdcBalances).reduce(
+      (sum, v) => sum + BigInt(v),
+      0n
+    );
+    expect(principalBefore - principalAfter).toBe(85_000_003n);
+    expect(agentsAfter - agentsBefore).toBe(85_000_003n);
+  });
+
+  it("executes 100% escrow refund on real EVM storage in rogue_subagent mode", async () => {
+    const app = createApp({ dataDir: ":memory:" });
+    const before = await jsonOf<AegisEvmStatusResponse>(await app.request("/api/evm/status"));
+    const principalBefore = BigInt(before.data!.principalUsdcBalance);
+
+    const runRes = await app.request("/api/workflows/wf-yield-dag/run", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mode: "rogue_subagent", policyId: "pol-strict" }),
+    });
+    expect(runRes.status).toBe(200);
+    const runBody = await jsonOf<{
+      run: WorkflowRunRecord;
+      evmReceipts: EvmExecutionReceipt[];
+    }>(runRes);
+    expect(
+      runBody.data?.evmReceipts.some(
+        (r) => r.functionName === "refundOnVerificationFailure" && r.status === "SUCCESS"
+      )
+    ).toBe(true);
+
+    const after = await jsonOf<AegisEvmStatusResponse>(await app.request("/api/evm/status"));
+    const principalAfter = BigInt(after.data!.principalUsdcBalance);
+    expect(principalAfter).toBe(principalBefore);
+    expect(after.data!.agentReputations.some((rep) => rep.failedTasks > 0)).toBe(true);
+  });
+
+  it("completes real HTTP 402 Payment Required -> X-PAYMENT -> 200 OK handshake on EVM", async () => {
+    const app = createApp({ dataDir: ":memory:" });
+    const challengeRes = await app.request("/api/x402/resource/agent-alpha");
+    expect(challengeRes.status).toBe(402);
+    const reqHeader = challengeRes.headers.get("x-payment-required");
+    expect(reqHeader).toBeTruthy();
+
+    const challengeJson = (await challengeRes.json()) as {
+      paymentRequired: boolean;
+      invoice: X402ChallengeInvoice;
+    };
+    expect(challengeJson.paymentRequired).toBe(true);
+    const inv = challengeJson.invoice;
+
+    const xPayment = buildX402Header({
+      version: inv.version,
+      escrowId: inv.escrowId,
+      workflowId: inv.workflowId,
+      payer: inv.payer,
+      amountMicroUsdc: inv.amountMicroUsdc,
+      asset: inv.asset,
+      chainId: inv.chainId,
+      verifierType: inv.verifierType,
+      deliverableSpecHash: inv.deliverableSpecHash,
+      deadline: inv.deadline,
+      nonce: inv.nonce,
+    });
+
+    const settleRes = await app.request("/api/x402/resource/agent-alpha", {
+      headers: { "X-PAYMENT": xPayment },
+    });
+    expect(settleRes.status).toBe(200);
+    expect(settleRes.headers.get("x-payment-response")).toBeTruthy();
+    const settleBody = await jsonOf<{
+      escrow: X402EscrowRecord;
+      evmReceipts: EvmExecutionReceipt[];
+    }>(settleRes);
+    expect(settleBody.data?.escrow.status).toBe("VERIFIED_RELEASED");
+    expect(settleBody.data?.evmReceipts.every((r) => r.status === "SUCCESS")).toBe(true);
+    expect(settleBody.data?.evmReceipts.some((r) => r.functionName === "releaseWithSplit")).toBe(true);
+  });
+
+  it("POST /api/workflows/ai-architect synthesizes and persists a valid 10,000 bps DAG", async () => {
+    const app = createApp({ dataDir: ":memory:" });
+    const res = await app.request("/api/workflows/ai-architect", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        prompt: "Security audit $120 with human guardian gate and fork simulation proof",
+        policyId: "pol-strict",
+      }),
+    });
+    expect(res.status).toBe(201);
+    const body = await jsonOf<AiArchitectResponse>(res);
+    expect(body.ok).toBe(true);
+    expect(body.data?.workflow.nodes.length).toBeGreaterThanOrEqual(2);
+    const bpsSum = body.data!.workflow.splits.reduce((acc, s) => acc + s.bps, 0);
+    expect(bpsSum).toBe(10_000);
+    expect(["live", "deterministic-fallback"]).toContain(body.data?.aiMode);
+
+    const stateRes = await jsonOf<AegisMeshSnapshot>(await app.request("/api/state"));
+    expect(stateRes.data?.workflows.some((w) => w.id === body.data?.workflow.id)).toBe(true);
+  });
+
+  it("POST /api/cross-os/authorize allows valid calls and blocks unauthorized selectors via EVM", async () => {
+    const app = createApp({ dataDir: ":memory:" });
+    const allowRes = await app.request("/api/cross-os/authorize", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        originOs: "sentineltwin-os",
+        target: "0x2626664c2603336E57B271c5C0b26F421741e481",
+        selector: "0x414bf389",
+        amountUsdc: 45,
+        slippageBps: 20,
+        currentDrawdownBps: 25,
+        policyId: "pol-strict",
+      }),
+    });
+    expect(allowRes.status).toBe(200);
+    const allowBody = await jsonOf<CrossOsAuthorizeResponse>(allowRes);
+    expect(allowBody.data?.authorized).toBe(true);
+    expect(allowBody.data?.decision).toBe("ALLOW");
+    expect(allowBody.data?.evmReceipt.status).toBe("SUCCESS");
+
+    const blockRes = await app.request("/api/cross-os/authorize", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        originOs: "crew-os",
+        target: ATTACKER_SPENDER_ADDRESS,
+        selector: APPROVE_SELECTOR,
+        amountUsdc: 1000,
+        slippageBps: 300,
+        currentDrawdownBps: 50,
+        policyId: "pol-strict",
+      }),
+    });
+    expect(blockRes.status).toBe(200);
+    const blockBody = await jsonOf<CrossOsAuthorizeResponse>(blockRes);
+    expect(blockBody.data?.authorized).toBe(false);
+    expect(blockBody.data?.decision).toBe("BLOCK");
+    expect(blockBody.data?.evmReceipt.status).toBe("REVERTED");
+  });
+
+  it("GET /api/openapi.json exposes a valid OpenAPI 3.1.0 specification", async () => {
+    const app = createApp({ dataDir: ":memory:" });
+    const res = await app.request("/api/openapi.json");
+    expect(res.status).toBe(200);
+    const spec = (await res.json()) as {
+      openapi: string;
+      info: { title: string; version: string };
+      paths: Record<string, unknown>;
+    };
+    expect(spec.openapi).toBe("3.1.0");
+    expect(spec.info.title).toContain("AegisMesh OS");
+    expect(spec.paths["/api/evm/status"]).toBeDefined();
+    expect(spec.paths["/api/workflows/ai-architect"]).toBeDefined();
+    expect(spec.paths["/api/x402/resource/{agentId}"]).toBeDefined();
+    expect(spec.paths["/api/cross-os/authorize"]).toBeDefined();
+  });
+
+  it("API_KEY middleware guards mutating routes with 401 while keeping health/read open", async () => {
+    const app = createApp({ dataDir: ":memory:", apiKey: "aegis-prod-secret-key" });
+
+    const healthRes = await app.request("/api/health");
+    expect(healthRes.status).toBe(200);
+
+    const unauthorizedRes = await app.request("/api/workflows/ai-architect", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ prompt: "Unauthorized test workflow prompt" }),
+    });
+    expect(unauthorizedRes.status).toBe(401);
+
+    const wrongKeyRes = await app.request("/api/workflows/ai-architect", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-API-Key": "wrong-key",
+      },
+      body: JSON.stringify({ prompt: "Wrong key test workflow prompt" }),
+    });
+    expect(wrongKeyRes.status).toBe(401);
+
+    const authorizedRes = await app.request("/api/workflows/ai-architect", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-API-Key": "aegis-prod-secret-key",
+      },
+      body: JSON.stringify({ prompt: "Authorized test security audit $80" }),
+    });
+    expect(authorizedRes.status).toBe(201);
   });
 });

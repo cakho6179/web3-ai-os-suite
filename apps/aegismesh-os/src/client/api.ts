@@ -1,23 +1,32 @@
 import type { ApiResponse, AuditBundle, AuditEntry, AuditVerificationResult, SystemHealth } from "@hackathon/core";
-import type {
-  AgentCard8004,
-  Eip712SignatureEnvelope,
-  PolicyRule7579,
-  X402EscrowRecord,
+import {
+  buildX402Header,
+  type AddressHex,
+  type AgentCard8004,
+  type Eip712SignatureEnvelope,
+  type EvmExecutionReceipt,
+  type PolicyRule7579,
+  type X402EscrowRecord,
 } from "@hackathon/web3-core";
 import type {
+  AegisEvmStatusResponse,
   AegisMeshSnapshot,
+  AiArchitectResponse,
   ComposableWorkflow,
   ContractsBundleResponse,
   CreatePolicyInput,
   CreateWorkflowInput,
+  CrossOsAuthorizeResponse,
   EscalationApproval,
+  LiveNetworkResponse,
   PatchPolicyInput,
   RegisterAgentInput,
   ReplayDiffResult,
   RunWorkflowInput,
   SessionGrant7715,
   WorkflowRunRecord,
+  X402ChallengeInvoice,
+  X402HandshakeResponse,
 } from "../shared/types.js";
 
 async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
@@ -41,13 +50,35 @@ export interface RunExecutionResponse {
   updatedAgents: AgentCard8004[];
   newApproval?: EscalationApproval;
   updatedSpentTodayUsdc: number;
+  evmReceipts?: EvmExecutionReceipt[];
+}
+
+export interface CrossOsAuthorizeInput {
+  originOs: string;
+  target: AddressHex;
+  selector: string;
+  amountUsdc: number;
+  slippageBps?: number;
+  currentDrawdownBps?: number;
+  policyId?: string;
+}
+
+export interface ClientX402HandshakeResult extends X402HandshakeResponse {
+  paymentHeader: string;
 }
 
 export const aegisApi = {
   getHealth: () =>
-    apiRequest<SystemHealth & { contractsCompiled: number }>("/api/health"),
+    apiRequest<SystemHealth & { contractsCompiled: number; evmReady?: boolean }>("/api/health"),
 
   getState: () => apiRequest<AegisMeshSnapshot>("/api/state"),
+
+  getEvmStatus: () => apiRequest<AegisEvmStatusResponse>("/api/evm/status"),
+
+  getLiveNetwork: (rpcUrl?: string) =>
+    apiRequest<LiveNetworkResponse>(
+      rpcUrl ? `/api/network/live?rpcUrl=${encodeURIComponent(rpcUrl)}` : "/api/network/live"
+    ),
 
   getContracts: () => apiRequest<ContractsBundleResponse>("/api/contracts"),
 
@@ -57,8 +88,77 @@ export const aegisApi = {
       body: JSON.stringify(input),
     }),
 
+  aiArchitectWorkflow: (prompt: string, policyId?: string) =>
+    apiRequest<AiArchitectResponse>("/api/workflows/ai-architect", {
+      method: "POST",
+      body: JSON.stringify({ prompt, policyId }),
+    }),
+
   runWorkflow: (workflowId: string, input: RunWorkflowInput) =>
     apiRequest<RunExecutionResponse>(`/api/workflows/${workflowId}/run`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+
+  runX402ResourceHandshake: async (agentId: string): Promise<ClientX402HandshakeResult> => {
+    const resourceUrl = `/api/x402/resource/${encodeURIComponent(agentId)}`;
+    const challengeRes = await fetch(resourceUrl, { method: "GET" });
+    const challengeHeader = challengeRes.headers.get("x-payment-required") ?? "";
+    const challengeJson = (await challengeRes.json()) as {
+      ok?: boolean;
+      error?: string;
+      invoice?: X402ChallengeInvoice;
+    };
+
+    if (challengeRes.status !== 402 || !challengeHeader || !challengeJson.invoice) {
+      throw new Error(
+        challengeJson.error ?? `Expected HTTP 402 challenge, received ${challengeRes.status}`
+      );
+    }
+
+    const inv = challengeJson.invoice;
+    const paymentHeader = buildX402Header({
+      version: inv.version,
+      escrowId: inv.escrowId,
+      workflowId: inv.workflowId,
+      payer: inv.payer,
+      amountMicroUsdc: inv.amountMicroUsdc,
+      asset: inv.asset,
+      chainId: inv.chainId,
+      verifierType: inv.verifierType,
+      deliverableSpecHash: inv.deliverableSpecHash,
+      deadline: inv.deadline,
+      nonce: inv.nonce,
+    });
+
+    const settleRes = await fetch(resourceUrl, {
+      method: "GET",
+      headers: { "X-PAYMENT": paymentHeader },
+    });
+    const settlementHeader = settleRes.headers.get("x-payment-response") ?? "";
+    const settleJson = (await settleRes.json()) as ApiResponse<{
+      escrow: X402EscrowRecord;
+      evmReceipts: EvmExecutionReceipt[];
+    }>;
+
+    if (!settleRes.ok || !settleJson.ok || !settleJson.data) {
+      throw new Error(settleJson.error ?? `x402 settlement failed (${settleRes.status})`);
+    }
+
+    return {
+      challengeStatus: challengeRes.status,
+      challengeHeader,
+      invoice: inv,
+      paymentHeader,
+      settlementStatus: settleRes.status,
+      settlementHeader,
+      escrow: settleJson.data.escrow,
+      evmReceipts: settleJson.data.evmReceipts,
+    };
+  },
+
+  crossOsAuthorize: (input: CrossOsAuthorizeInput) =>
+    apiRequest<CrossOsAuthorizeResponse>("/api/cross-os/authorize", {
       method: "POST",
       body: JSON.stringify(input),
     }),

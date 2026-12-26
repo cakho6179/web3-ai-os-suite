@@ -4,6 +4,10 @@ import type {
   CompiledContractArtifact,
   ComputedSplitPayout,
   Eip712SignatureEnvelope,
+  EvmDeploymentReceipt,
+  EvmExecutionReceipt,
+  EvmStatusSnapshot,
+  LiveRpcSnapshot,
   PayoutSplitSpec,
   PolicyDecision,
   PolicyEvalResult,
@@ -137,6 +141,7 @@ export interface WorkflowRunRecord {
   preflight: PreflightSimulationResult;
   splits: ComputedSplitPayout[];
   reputationDeltas: ReputationDelta[];
+  evmReceipts?: EvmExecutionReceipt[];
   summary: string;
   totalLatencyMs: number;
   startedAt: string;
@@ -154,6 +159,7 @@ export interface SessionGrant7715 {
   expiresAt: string;
   grantCalldata: string;
   revokeCalldata?: string;
+  revokeEvmReceipt?: EvmExecutionReceipt;
   signatureEnvelope: Eip712SignatureEnvelope;
   createdAt: string;
   revokedAt?: string;
@@ -297,3 +303,74 @@ export interface RegisterAgentInput {
   mcpTools: string[];
   rateMicroUsdc: number;
 }
+
+export interface EvmReputationEntry {
+  agentId: string;
+  onChainId: number;
+  name: string;
+  completedTasks: number;
+  failedTasks: number;
+  cumulativeScore: number;
+  lastUpdated: number;
+}
+
+export interface AegisEvmStatusResponse extends EvmStatusSnapshot {
+  addresses: {
+    policyGuard: AddressHex;
+    conditionalEscrow: AddressHex;
+    agentRegistry: AddressHex;
+  };
+  principalUsdcBalance: string;
+  agentUsdcBalances: Record<string, string>;
+  agentReputations: EvmReputationEntry[];
+  deployments: EvmDeploymentReceipt[];
+}
+
+export interface AiArchitectResponse {
+  workflow: ComposableWorkflow;
+  aiMode: "live" | "deterministic-fallback";
+  provider: "gemini" | "openai" | "local-engine";
+  note?: string;
+}
+
+export interface CrossOsAuthorizeResponse {
+  authorized: boolean;
+  decision: PolicyDecision;
+  originOs: string;
+  policyId: string;
+  policyName: string;
+  policyHash: string;
+  violatedRules: string[];
+  reasons: string[];
+  evmReceipt: EvmExecutionReceipt;
+}
+
+export interface X402ChallengeInvoice {
+  version: "x402-v2-conditional";
+  escrowId: string;
+  workflowId: string;
+  agentId: string;
+  payer: AddressHex;
+  payee: AddressHex;
+  escrowContract: AddressHex;
+  verifier: AddressHex;
+  amountMicroUsdc: number;
+  asset: "USDC";
+  chainId: number;
+  verifierType: VerifierType;
+  deliverableSpecHash: `0x${string}`;
+  deadline: number;
+  nonce: string;
+}
+
+export interface X402HandshakeResponse {
+  challengeStatus: number;
+  challengeHeader: string;
+  invoice: X402ChallengeInvoice;
+  settlementStatus: number;
+  settlementHeader: string;
+  escrow: X402EscrowRecord;
+  evmReceipts: EvmExecutionReceipt[];
+}
+
+export type LiveNetworkResponse = LiveRpcSnapshot;
