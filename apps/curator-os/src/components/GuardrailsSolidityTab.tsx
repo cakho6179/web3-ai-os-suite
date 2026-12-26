@@ -6,6 +6,7 @@ import type {
   VaultGuardrailConfig,
 } from "@hackathon/web3-core";
 import { fmtTime, shortHex } from "../client/format.js";
+import { CopyButton } from "./CopyButton.js";
 
 interface Props {
   guardrails: VaultGuardrailConfig;
@@ -71,11 +72,12 @@ export function GuardrailsSolidityTab({
         <div className="panel-body">
           <div className="grid-3">
             <div className="control-group">
-              <label className="control-label">
+              <label className="control-label" htmlFor="guard-max-col">
                 <span>Max Single-Collateral Cap (%)</span>
                 <span className="mono">{maxCol}%</span>
               </label>
               <input
+                id="guard-max-col"
                 type="number"
                 className="text-input"
                 min={5}
@@ -85,11 +87,12 @@ export function GuardrailsSolidityTab({
               />
             </div>
             <div className="control-group">
-              <label className="control-label">
+              <label className="control-label" htmlFor="guard-min-liq">
                 <span>Min Instant Liquidity Floor (%)</span>
                 <span className="mono">{minLiq}%</span>
               </label>
               <input
+                id="guard-min-liq"
                 type="number"
                 className="text-input"
                 min={0}
@@ -99,11 +102,12 @@ export function GuardrailsSolidityTab({
               />
             </div>
             <div className="control-group">
-              <label className="control-label">
+              <label className="control-label" htmlFor="guard-max-debt">
                 <span>Max Projected Bad Debt (bps)</span>
                 <span className="mono">{maxDebt} bps</span>
               </label>
               <input
+                id="guard-max-debt"
                 type="number"
                 className="text-input"
                 min={0}
@@ -166,9 +170,17 @@ export function GuardrailsSolidityTab({
             <div className="stack-sm">
               <div className="row-between">
                 <span className="kpi-label">Contract Source ({activeContract.filename})</span>
-                <span className="mono" style={{ fontSize: 10.5, color: "var(--muted)" }}>
-                  {activeContract.compilerVersion}
-                </span>
+                <div className="row-wrap" style={{ gap: 8 }}>
+                  <span className="mono" style={{ fontSize: 10.5, color: "var(--muted)" }}>
+                    {activeContract.compilerVersion}
+                  </span>
+                  <CopyButton
+                    value={activeContract.source}
+                    label="Copy Sol"
+                    compact
+                    ariaLabel="Copy Solidity source code"
+                  />
+                </div>
               </div>
               <pre className="code-box">{activeContract.source}</pre>
             </div>

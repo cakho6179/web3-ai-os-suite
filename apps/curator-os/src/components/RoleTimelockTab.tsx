@@ -13,6 +13,7 @@ import type {
   TimelockQueueEntry,
 } from "../shared/types.js";
 import { fmtTime, fmtUsd, shortHex } from "../client/format.js";
+import { CopyButton } from "./CopyButton.js";
 
 interface Props {
   vault: HydratedVaultView;
@@ -273,13 +274,27 @@ export function RoleTimelockTab({
                   </div>
 
                   {tl.evmSubmitReceipt && (
-                    <div className="mono" style={{ fontSize: 10.5, color: "var(--cobalt)", marginTop: 4 }}>
-                      submitCap tx: {shortHex(tl.evmSubmitReceipt.txHash, 10, 6)} · blk #{tl.evmSubmitReceipt.blockNumber} · {tl.evmSubmitReceipt.gasUsed} gas
+                    <div className="row-between" style={{ marginTop: 4, gap: 6 }}>
+                      <span className="mono" style={{ fontSize: 10.5, color: "var(--cobalt)" }}>
+                        submitCap tx: {shortHex(tl.evmSubmitReceipt.txHash, 10, 6)} · blk #{tl.evmSubmitReceipt.blockNumber} · {Number(tl.evmSubmitReceipt.gasUsed).toLocaleString()} gas
+                      </span>
+                      <CopyButton
+                        value={tl.evmSubmitReceipt.txHash}
+                        compact
+                        ariaLabel="Copy submitCap tx hash"
+                      />
                     </div>
                   )}
                   {tl.evmAcceptReceipt && (
-                    <div className="mono" style={{ fontSize: 10.5, color: "var(--emerald)", marginTop: 2 }}>
-                      acceptCap tx: {shortHex(tl.evmAcceptReceipt.txHash, 10, 6)} · blk #{tl.evmAcceptReceipt.blockNumber} · {tl.evmAcceptReceipt.gasUsed} gas
+                    <div className="row-between" style={{ marginTop: 2, gap: 6 }}>
+                      <span className="mono" style={{ fontSize: 10.5, color: "var(--emerald)" }}>
+                        acceptCap tx: {shortHex(tl.evmAcceptReceipt.txHash, 10, 6)} · blk #{tl.evmAcceptReceipt.blockNumber} · {Number(tl.evmAcceptReceipt.gasUsed).toLocaleString()} gas
+                      </span>
+                      <CopyButton
+                        value={tl.evmAcceptReceipt.txHash}
+                        compact
+                        ariaLabel="Copy acceptCap tx hash"
+                      />
                     </div>
                   )}
 
@@ -353,7 +368,15 @@ export function RoleTimelockTab({
                       <span className="mono" style={{ fontSize: 12, fontWeight: 600 }}>
                         {call.label}
                       </span>
-                      <span className="pill pill-cobalt mono">{call.selector}</span>
+                      <div className="row-wrap" style={{ gap: 6 }}>
+                        <span className="pill pill-cobalt mono">{call.selector}</span>
+                        <CopyButton
+                          value={call.calldata}
+                          label="Copy Calldata"
+                          compact
+                          ariaLabel={`Copy calldata for ${call.label}`}
+                        />
+                      </div>
                     </div>
                     <div style={{ fontSize: 11.5, color: "var(--muted)" }}>
                       {call.argsSummary}

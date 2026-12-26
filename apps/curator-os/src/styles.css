@@ -5,7 +5,7 @@
   --border: #d5cfc2;
   --border-strong: #b9b09e;
   --ink: #0f2537;
-  --muted: #52606d;
+  --muted: #43515e;
   --cobalt: #1d4ed8;
   --cobalt-soft: rgba(29, 78, 216, 0.08);
   --amber: #b45309;
@@ -30,11 +30,34 @@ body {
   margin: 0;
   padding: 0;
   background: var(--bg);
+  background-image: linear-gradient(
+    to bottom,
+    rgba(15, 37, 55, 0.025) 1px,
+    transparent 1px
+  );
+  background-size: 100% 36px;
   color: var(--ink);
   font-family: var(--font-sans);
   font-size: 14px;
   line-height: 1.45;
   -webkit-font-smoothing: antialiased;
+}
+
+:focus-visible {
+  outline: 2px solid var(--cobalt);
+  outline-offset: 2px;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 .mono {
@@ -786,10 +809,653 @@ body {
   margin: 6px 0;
 }
 
+.tab-panel {
+  outline: none;
+}
+
+.kpi-strip-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+/* Keyboard hints */
+.kbd-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 5px;
+  border: 1px solid var(--border-strong);
+  border-radius: 2px;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.tab-kbd {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 2px;
+  padding: 0 4px;
+  line-height: 1.4;
+  background: var(--bg);
+}
+
+.tab-btn.active .tab-kbd {
+  color: var(--cobalt);
+  border-color: rgba(29, 78, 216, 0.3);
+  background: var(--cobalt-soft);
+}
+
+.cmd-trigger-btn {
+  background: #fbfaf7;
+}
+
+/* Copy Button */
+.copy-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 7px;
+  border: 1px solid var(--border-strong);
+  border-radius: 2px;
+  background: var(--surface);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.copy-btn:hover {
+  background: var(--surface-muted);
+}
+
+.copy-btn.copied {
+  border-color: rgba(4, 120, 87, 0.45);
+  background: var(--emerald-soft);
+  color: var(--emerald);
+}
+
+.copy-btn-compact {
+  padding: 1px 5px;
+  font-size: 9.5px;
+}
+
+/* Stacked Allocation Legend */
+.alloc-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+  font-size: 11.5px;
+  color: var(--ink);
+}
+
+.alloc-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.alloc-swatch {
+  width: 9px;
+  height: 9px;
+  border-radius: 1px;
+  flex-shrink: 0;
+}
+
+/* 4-Step Fiduciary Workflow Ribbon */
+.fiduciary-ribbon {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--cobalt);
+  border-radius: 2px;
+  padding: 10px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.fiduciary-ribbon.complete {
+  border-left-color: var(--emerald);
+}
+
+.fiduciary-ribbon-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.fiduciary-meter {
+  width: 110px;
+  height: 6px;
+  background: var(--surface-muted);
+  border-radius: 1px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+}
+
+.fiduciary-meter-fill {
+  height: 100%;
+  background: var(--cobalt);
+  transition: width 240ms ease;
+}
+
+.fiduciary-ribbon.complete .fiduciary-meter-fill {
+  background: var(--emerald);
+}
+
+.fiduciary-count {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.fiduciary-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.fiduciary-step-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.fiduciary-step {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 2px;
+  background: #fbfaf7;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.fiduciary-step:hover {
+  background: var(--surface-muted);
+  border-color: var(--border-strong);
+}
+
+.fiduciary-step.done {
+  border-color: rgba(4, 120, 87, 0.35);
+  background: #f3fbf7;
+}
+
+.fiduciary-step.active {
+  border-color: rgba(180, 83, 9, 0.45);
+  background: #fefaf2;
+}
+
+.fiduciary-step-icon {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+}
+
+.fiduciary-step.done .fiduciary-step-icon {
+  color: var(--emerald);
+}
+
+.fiduciary-step.active .fiduciary-step-icon {
+  color: var(--amber);
+}
+
+.fiduciary-step-num {
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+}
+
+.fiduciary-step-body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.fiduciary-step-label {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fiduciary-step-detail {
+  font-size: 10.5px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fiduciary-connector {
+  color: var(--border-strong);
+  flex-shrink: 0;
+}
+
+/* Clickable Proof Card */
+.proof-card-clickable {
+  cursor: pointer;
+  transition: border-color 140ms ease, box-shadow 140ms ease, transform 140ms ease;
+}
+
+.proof-card-clickable:hover {
+  border-color: var(--border-strong);
+  box-shadow: 0 3px 12px rgba(15, 37, 55, 0.06);
+}
+
+/* Executive Command Palette Modal */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(15, 37, 55, 0.42);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 84px 16px 24px;
+}
+
+.cmd-palette {
+  width: 100%;
+  max-width: 640px;
+  background: var(--surface);
+  border: 1px solid var(--ink);
+  border-radius: 2px;
+  box-shadow: 0 22px 54px rgba(15, 37, 55, 0.24);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  max-height: 76vh;
+}
+
+.cmd-palette-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
+  background: #fbfaf7;
+}
+
+.cmd-search-icon {
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.cmd-input {
+  flex: 1;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  outline: none;
+}
+
+.cmd-input::placeholder {
+  color: var(--muted);
+}
+
+.cmd-close-btn {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--ink);
+  border-radius: 2px;
+  padding: 4px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.cmd-palette-body {
+  overflow-y: auto;
+  padding: 6px 0;
+}
+
+.cmd-empty {
+  padding: 28px 18px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.cmd-group {
+  padding: 4px 0;
+}
+
+.cmd-group-label {
+  padding: 6px 14px 4px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.cmd-item {
+  width: 100%;
+  border: 0;
+  border-left: 3px solid transparent;
+  background: transparent;
+  color: var(--ink);
+  padding: 9px 14px;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  text-align: left;
+  cursor: pointer;
+  font-family: var(--font-sans);
+}
+
+.cmd-item.selected {
+  background: #f1f4f9;
+  border-left-color: var(--cobalt);
+}
+
+.cmd-item.selected.accent-amber {
+  border-left-color: var(--amber);
+}
+
+.cmd-item.selected.accent-crimson {
+  border-left-color: var(--crimson);
+}
+
+.cmd-item.selected.accent-emerald {
+  border-left-color: var(--emerald);
+}
+
+.cmd-item:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.cmd-item-icon {
+  color: var(--ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--border);
+  border-radius: 2px;
+  background: #fbfaf7;
+  flex-shrink: 0;
+}
+
+.cmd-item-copy {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.cmd-item-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.cmd-item-desc {
+  font-size: 11.5px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cmd-palette-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 14px;
+  border-top: 1px solid var(--border);
+  background: #fbfaf7;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.cmd-foot-hint,
+.cmd-foot-keys {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Swiss Private-Bank LP Proof Dossier Drawer */
+.drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 55;
+  background: rgba(15, 37, 55, 0.38);
+  display: flex;
+  justify-content: flex-end;
+}
+
+.dossier-drawer {
+  width: 100%;
+  max-width: 680px;
+  height: 100vh;
+  background: var(--bg);
+  border-left: 2px solid var(--ink);
+  display: flex;
+  flex-direction: column;
+  box-shadow: -12px 0 40px rgba(15, 37, 55, 0.2);
+}
+
+.dossier-header {
+  background: var(--ink);
+  color: #f6f4ef;
+  padding: 18px 22px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  border-bottom: 3px solid var(--cobalt);
+}
+
+.dossier-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #cbd5e1;
+}
+
+.dossier-title {
+  margin: 4px 0 0;
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 600;
+  color: #ffffff;
+}
+
+.dossier-meta {
+  margin-top: 4px;
+  font-size: 11px;
+  color: #cbd5e1;
+}
+
+.dossier-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 18px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.dossier-seal-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.dossier-section {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 2px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.dossier-section-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--ink);
+  letter-spacing: -0.01em;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--surface-muted);
+}
+
+.dossier-lead {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.dossier-sub {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.dossier-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border: 1px solid var(--border);
+  background: #fbfaf7;
+}
+
+.dossier-kpi {
+  padding: 10px 11px;
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.dossier-kpi:last-child {
+  border-right: 0;
+}
+
+.dossier-kpi-val {
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.dossier-kpi-val.crimson {
+  color: var(--crimson);
+}
+
+.dossier-kpi-val.emerald {
+  color: var(--emerald);
+}
+
+.dossier-kpi-val.cobalt {
+  color: var(--cobalt);
+}
+
+.dossier-kpi-note {
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+.dossier-kv-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.dossier-kv {
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  background: #fbfaf7;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11.5px;
+}
+
+.dossier-cosigners {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dossier-empty-note {
+  padding: 10px 12px;
+  border: 1px dashed var(--border-strong);
+  background: #fbfaf7;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.dossier-footer {
+  padding: 12px 22px;
+  border-top: 1px solid var(--border-strong);
+  background: var(--surface);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
 /* Responsive */
 @media (max-width: 1120px) {
   .kpi-strip {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .fiduciary-steps {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .fiduciary-connector {
+    display: none;
   }
   .grid-main-side {
     grid-template-columns: 1fr;
@@ -806,18 +1472,43 @@ body {
     padding-right: 16px;
   }
   .kpi-strip,
+  .kpi-strip-4,
   .grid-2,
   .grid-3,
-  .fee-strip {
+  .fee-strip,
+  .fiduciary-steps,
+  .dossier-kpi-grid,
+  .dossier-kv-grid {
     grid-template-columns: 1fr;
   }
   .kpi-cell,
-  .fee-cell {
+  .fee-cell,
+  .dossier-kpi {
     border-right: 0;
     border-bottom: 1px solid var(--border);
   }
   .kpi-cell:last-child,
-  .fee-cell:last-child {
+  .fee-cell:last-child,
+  .dossier-kpi:last-child {
     border-bottom: 0;
+  }
+  .tab-kbd {
+    display: none;
+  }
+  .dossier-drawer {
+    max-width: 100%;
+    border-left: 0;
+  }
+  .modal-backdrop {
+    padding-top: 40px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
   }
 }

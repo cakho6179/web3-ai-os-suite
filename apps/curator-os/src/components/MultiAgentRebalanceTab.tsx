@@ -12,6 +12,7 @@ import type {
   RiskAgentAlert,
 } from "../shared/types.js";
 import { fmtBps, fmtPct, fmtUsd, shortHex } from "../client/format.js";
+import { CopyButton } from "./CopyButton.js";
 
 interface Props {
   vault: HydratedVaultView;
@@ -338,7 +339,13 @@ export function MultiAgentRebalanceTab({
                             r.status === "SUCCESS" ? "pill-emerald" : "pill-crimson"
                           }`}
                         >
-                          {r.functionName}() · blk #{r.blockNumber} · {shortHex(r.txHash, 8, 4)} · {r.gasUsed} gas
+                          {r.functionName}() · blk #{r.blockNumber} · {shortHex(r.txHash, 8, 4)} · {Number(r.gasUsed).toLocaleString()} gas
+                          <CopyButton
+                            value={r.txHash}
+                            compact
+                            label=""
+                            ariaLabel={`Copy ${r.functionName} tx hash`}
+                          />
                         </span>
                       ))}
                     </div>

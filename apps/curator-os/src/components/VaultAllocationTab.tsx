@@ -8,6 +8,7 @@ import {
 import type { VaultGuardrailConfig } from "@hackathon/web3-core";
 import type { HydratedVaultView, LiveYieldSyncReport } from "../shared/types.js";
 import { fmtPct, fmtTime, fmtUsd, shortHex } from "../client/format.js";
+import { CopyButton } from "./CopyButton.js";
 
 interface Props {
   vault: HydratedVaultView;
@@ -47,8 +48,14 @@ export function VaultAllocationTab({
           <h2 className="section-title">{vault.name}</h2>
           <p className="section-sub">
             {vault.strategySummary} Contract{" "}
-            <span className="mono">{shortHex(vault.vaultAddress)}</span> · {vault.chain} ·{" "}
-            {vault.timelockSeconds / 3600}h timelock
+            <span className="mono">{shortHex(vault.vaultAddress)}</span>{" "}
+            <CopyButton
+              value={vault.vaultAddress}
+              compact
+              label="Copy"
+              ariaLabel="Copy vault contract address"
+            />{" "}
+            · {vault.chain} · {vault.timelockSeconds / 3600}h timelock
           </p>
         </div>
         <div className="row-wrap">
@@ -123,6 +130,110 @@ export function VaultAllocationTab({
           <span className="kpi-note mono">
             {metrics.maxSingleCollateralLabel} (cap {guardrails.maxSingleCollateralPct}%)
           </span>
+        </div>
+      </div>
+
+      {/* Stacked Portfolio Allocation Ribbon SVG */}
+      <div className="panel">
+        <div className="panel-header">
+          <h3 className="panel-title">Portfolio Allocation Composition</h3>
+          <span className="mono" style={{ fontSize: 11, color: "var(--muted)" }}>
+            100.0% = {fmtUsd(metrics.totalAssetsUsd, true)}
+          </span>
+        </div>
+        <div className="panel-body stack-sm">
+          <svg
+            viewBox="0 0 720 38"
+            width="100%"
+            role="img"
+            aria-label="Stacked allocation composition across markets and idle liquidity"
+            style={{ display: "block" }}
+          >
+            {(() => {
+              const segments = [
+                ...vault.markets.map((m, idx) => ({
+                  id: m.id,
+                  label: m.collateral,
+                  pct: m.allocationPct,
+                  fill: m.collateralDepegSensitive
+                    ? "#b45309"
+                    : BAR_COLORS[idx % BAR_COLORS.length]!,
+                })),
+                {
+                  id: "idle",
+                  label: `Idle ${vault.asset}`,
+                  pct: metrics.instantLiquidityPct,
+                  fill: "#047857",
+                },
+              ];
+              let xCursor = 0;
+              return segments.map((seg) => {
+                const w = Math.max(0, (seg.pct / 100) * 720);
+                const x = xCursor;
+                xCursor += w;
+                return (
+                  <g key={seg.id}>
+                    <rect
+                      x={x}
+                      y={4}
+                      width={Math.max(1, w - 1)}
+                      height={28}
+                      fill={seg.fill}
+                      rx={1}
+                    >
+                      <title>
+                        {seg.label}: {seg.pct.toFixed(1)}%
+                      </title>
+                    </rect>
+                    {w >= 58 && (
+                      <text
+                        x={x + w / 2}
+                        y={22}
+                        textAnchor="middle"
+                        fontSize="10"
+                        fontWeight={600}
+                        fill="#ffffff"
+                        fontFamily="IBM Plex Mono, monospace"
+                      >
+                        {seg.pct.toFixed(1)}%
+                      </text>
+                    )}
+                  </g>
+                );
+              });
+            })()}
+          </svg>
+          <div className="alloc-legend">
+            {vault.markets.map((m, idx) => {
+              const color = m.collateralDepegSensitive
+                ? "#b45309"
+                : BAR_COLORS[idx % BAR_COLORS.length]!;
+              return (
+                <span className="alloc-legend-item" key={m.id}>
+                  <span
+                    className="alloc-swatch"
+                    style={{ background: color }}
+                    aria-hidden="true"
+                  />
+                  <span>{m.collateral}</span>
+                  <span className="mono" style={{ color: "var(--muted)" }}>
+                    {m.allocationPct.toFixed(1)}%
+                  </span>
+                </span>
+              );
+            })}
+            <span className="alloc-legend-item">
+              <span
+                className="alloc-swatch"
+                style={{ background: "#047857" }}
+                aria-hidden="true"
+              />
+              <span>Idle {vault.asset}</span>
+              <span className="mono" style={{ color: "var(--muted)" }}>
+                {metrics.instantLiquidityPct.toFixed(1)}%
+              </span>
+            </span>
+          </div>
         </div>
       </div>
 
