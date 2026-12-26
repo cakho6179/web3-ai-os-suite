@@ -1,13 +1,15 @@
 import { useState } from "react";
-import { Check, CheckCircle2, Code2, Copy, ShieldCheck, Sparkles } from "lucide-react";
+import { Check, CheckCircle2, Code2, Copy, ExternalLink, ShieldCheck, Sparkles } from "lucide-react";
 import { formatUsd, shortHex } from "../shared/format.js";
 import type { EnforcementMode, ExploitFinding, SynthesizedInvariant } from "../shared/types.js";
+import type { TraceInspectorPayload } from "./TraceInspectorDrawer.js";
 
 interface InvariantCompilerTabProps {
   findings: ExploitFinding[];
   invariants: SynthesizedInvariant[];
   busy: boolean;
   onSynthesize: (findingId: string, mode?: EnforcementMode) => void;
+  onInspectTrace?: (payload: TraceInspectorPayload) => void;
 }
 
 type CompilerOutputTab = "foundry" | "calldata" | "mempool";
@@ -17,6 +19,7 @@ export function InvariantCompilerTab({
   invariants,
   busy,
   onSynthesize,
+  onInspectTrace,
 }: InvariantCompilerTabProps) {
   const [selectedRuleId, setSelectedRuleId] = useState<string | null>(null);
   const [outputTab, setOutputTab] = useState<CompilerOutputTab>("foundry");
@@ -268,9 +271,42 @@ export function InvariantCompilerTab({
                         >
                           Live Embedded EVM Sync Receipts:
                           {activeRule.evmReceipts.map((r, i) => (
-                            <div key={`${r.txHash}-${i}`} style={{ color: "var(--ink)", marginTop: 3 }}>
-                              ✔ {r.functionName}() → <span style={{ color: "var(--steel)" }}>{shortHex(r.txHash)}</span>{" "}
-                              · {Number(r.gasUsed).toLocaleString()} gas · blk #{r.blockNumber}
+                            <div
+                              key={`${r.txHash}-${i}`}
+                              style={{
+                                color: "var(--ink)",
+                                marginTop: 4,
+                                display: "flex",
+                                justifyContent: "space-between",
+                                alignItems: "center",
+                                gap: 8,
+                                flexWrap: "wrap",
+                              }}
+                            >
+                              <span>
+                                ✔ {r.functionName}() →{" "}
+                                <span style={{ color: "var(--steel)" }}>{shortHex(r.txHash)}</span>{" "}
+                                · {Number(r.gasUsed).toLocaleString()} gas · blk #{r.blockNumber}
+                              </span>
+                              {onInspectTrace && (
+                                <button
+                                  type="button"
+                                  className="btn btn-sm"
+                                  onClick={() =>
+                                    onInspectTrace({
+                                      kind: "receipt",
+                                      title: `${activeRule.id} · ${r.functionName}()`,
+                                      subtitle: `Hook ${activeRule.hookContractAddress}`,
+                                      receipt: r,
+                                      calldata: activeRule.configureCalldata,
+                                      foundryPoc: activeRule.foundrySnippet,
+                                    })
+                                  }
+                                >
+                                  <ExternalLink size={11} />
+                                  Inspect
+                                </button>
+                              )}
                             </div>
                           ))}
                         </div>
