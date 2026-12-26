@@ -17,6 +17,9 @@
     "dev:curator:api": "pnpm --filter @hackathon/curator-os dev:api",
     "dev:curator:web": "pnpm --filter @hackathon/curator-os dev:web",
     "dev:portal": "pnpm --filter @hackathon/portal dev:web",
+    "mcp:server": "pnpm --filter @hackathon/web3-mcp-server start",
+    "deploy:dry-run": "pnpm --filter @hackathon/web3-mcp-server exec tsx src/deploy.ts --dry-run",
+    "deploy:testnet": "pnpm --filter @hackathon/web3-mcp-server exec tsx src/deploy.ts",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
     "build": "pnpm -r build"

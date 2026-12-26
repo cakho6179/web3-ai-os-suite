@@ -128,3 +128,58 @@ export function compileContractByName(name: ContractName): CompiledContractArtif
 export function compileAllContracts(): CompiledContractArtifact[] {
   return CONTRACT_NAMES.map((name) => compileContractByName(name));
 }
+
+export function compileCustomSolidity(
+  contractName: string,
+  source: string
+): CompiledContractArtifact {
+  const solc = require("solc") as SolcModule;
+  const safeName = contractName.replace(/[^A-Za-z0-9_]/g, "") || "CustomContract";
+  const filename = `${safeName}.sol`;
+
+  const input = {
+    language: "Solidity",
+    sources: {
+      [filename]: { content: source },
+    },
+    settings: {
+      optimizer: { enabled: true, runs: 200 },
+      evmVersion: "paris",
+      outputSelection: {
+        "*": {
+          "*": ["abi", "evm.bytecode.object"],
+        },
+      },
+    },
+  };
+
+  const rawOutput = JSON.parse(solc.compile(JSON.stringify(input))) as SolcOutput;
+  const errors = (rawOutput.errors ?? [])
+    .filter((e) => e.severity === "error")
+    .map((e) => e.formattedMessage);
+  const warnings = (rawOutput.errors ?? [])
+    .filter((e) => e.severity === "warning")
+    .map((e) => e.formattedMessage);
+
+  const fileContracts = rawOutput.contracts?.[filename] ?? {};
+  const resolvedName =
+    fileContracts[safeName] ? safeName : Object.keys(fileContracts)[0] ?? safeName;
+  const contractObj = fileContracts[resolvedName];
+  const abi = contractObj?.abi ?? [];
+  const rawBytecode = contractObj?.evm?.bytecode?.object ?? "";
+  const bytecode = rawBytecode ? `0x${rawBytecode}` : "0x";
+
+  return {
+    name: resolvedName,
+    filename,
+    compilerVersion: solc.version(),
+    source,
+    abi,
+    bytecode,
+    bytecodeSizeBytes: rawBytecode ? rawBytecode.length / 2 : 0,
+    selectors: extractSelectors(abi),
+    warnings,
+    errors,
+  };
+}
+

@@ -164,3 +164,88 @@ export interface CrossOsProtocolMessage {
   timestamp: string;
   metadata: Record<string, unknown>;
 }
+
+export interface EvmDecodedEvent {
+  eventName: string;
+  args: Record<string, string>;
+  address: AddressHex;
+}
+
+export interface EvmDeploymentReceipt {
+  contractName: string;
+  contractAddress: AddressHex;
+  deployer: AddressHex;
+  txHash: Hex;
+  blockNumber: number;
+  blockTimestamp: number;
+  gasUsed: string;
+  bytecodeSizeBytes: number;
+}
+
+export interface EvmExecutionReceipt {
+  status: "SUCCESS" | "REVERTED";
+  contractName: string;
+  contractAddress: AddressHex;
+  caller: AddressHex;
+  functionName: string;
+  selector: Hex;
+  calldata: Hex;
+  txHash: Hex;
+  blockNumber: number;
+  blockTimestamp: number;
+  gasUsed: string;
+  staticCall: boolean;
+  returnData?: unknown;
+  decodedError?: string;
+  decodedErrorArgs?: string[];
+  events: EvmDecodedEvent[];
+}
+
+export interface EvmStatusSnapshot {
+  engine: "@ethereumjs/vm";
+  hardfork: string;
+  blockNumber: number;
+  blockTimestamp: number;
+  txCount: number;
+  totalGasUsed: string;
+  deployedContracts: Record<string, AddressHex>;
+}
+
+export interface LiveRpcSnapshot {
+  connected: boolean;
+  mode: "live-rpc" | "embedded-evm-local";
+  rpcUrl: string;
+  chainId?: number;
+  blockNumber?: string;
+  gasPriceGwei?: string;
+  checkedAt: string;
+  error?: string;
+}
+
+export interface BytecodeInspectionReport {
+  address: AddressHex;
+  rpcUrl: string;
+  connected: boolean;
+  bytecodeSizeBytes: number;
+  hasCode: boolean;
+  isEip1967ProxyHint: boolean;
+  opcodesDetected: {
+    delegatecall: boolean;
+    selfdestruct: boolean;
+    origin: boolean;
+    create2: boolean;
+  };
+  riskFlags: string[];
+  error?: string;
+}
+
+export interface LiveEventEnvelope {
+  id: string;
+  service: string;
+  topic: string;
+  severity: "info" | "warn" | "critical";
+  summary: string;
+  timestamp: string;
+  payload?: Record<string, unknown>;
+}
+

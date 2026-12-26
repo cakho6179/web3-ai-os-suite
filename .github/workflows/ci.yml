@@ -1,0 +1,55 @@
+name: Web3 × AI OS Suite CI
+
+on:
+  push:
+    branches: [main, feat/web3-ai-production]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.14.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck all packages
+        run: pnpm typecheck
+
+      - name: Run all unit & EVM integration tests
+        run: pnpm test
+
+      - name: Build production bundles
+        run: pnpm build
+
+      - name: Dry-run deploy all 5 Solidity 0.8.28 contracts to embedded EVM
+        run: pnpm deploy:dry-run
+
+      - name: Security & client-boundary scan
+        shell: bash
+        run: |
+          if grep -rnE "dangerouslySetInnerHTML|innerHTML|\beval\s*\(|new Function|child_process" \
+            packages/web3-core/src packages/web3-mcp-server/src \
+            apps/aegismesh-os/src apps/sentineltwin-os/src apps/curator-os/src apps/portal/src; then
+            echo "ERROR: Unsafe sink detected!"
+            exit 1
+          fi
+          if grep -rnE "@hackathon/web3-core/(contracts|evm|http)|from \"solc\"|@ethereumjs/" \
+            apps/aegismesh-os/src/components apps/aegismesh-os/src/client \
+            apps/sentineltwin-os/src/components apps/sentineltwin-os/src/client \
+            apps/curator-os/src/components apps/curator-os/src/client apps/portal/src; then
+            echo "ERROR: Node-only import leaked into client bundle!"
+            exit 1
+          fi
+          echo "All security & boundary checks passed."

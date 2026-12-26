@@ -6,7 +6,9 @@
   "types": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts",
-    "./contracts": "./src/contracts/index.ts"
+    "./contracts": "./src/contracts/index.ts",
+    "./evm": "./src/evm/index.ts",
+    "./http": "./src/http/index.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
@@ -14,7 +16,11 @@
     "build": "tsc --noEmit"
   },
   "dependencies": {
+    "@ethereumjs/common": "^10.2.0",
+    "@ethereumjs/util": "^10.2.0",
+    "@ethereumjs/vm": "^10.2.0",
     "@hackathon/core": "workspace:*",
+    "hono": "^4.13.28",
     "solc": "^0.8.28",
     "viem": "^2.21.54",
     "zod": "^3.24.1"

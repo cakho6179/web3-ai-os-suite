@@ -1,0 +1,56 @@
+{
+  "mode": "embedded-ethereumjs-cancun-evm",
+  "deployedAt": "2026-12-26T05:33:47.077Z",
+  "contracts": {
+    "ERC7579PolicyGuard": {
+      "contractName": "ERC7579PolicyGuard",
+      "contractAddress": "0x5FbDB2315678afecb367f032d93F642f64180aa3",
+      "deployer": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+      "txHash": "0x8434fc2fb0dbbdbf6e4164c873102a867bab116c2aa7e8d6df8ccd81991b69c4",
+      "blockNumber": 21500001,
+      "blockTimestamp": 1798263223,
+      "gasUsed": "553187",
+      "bytecodeSizeBytes": 2794
+    },
+    "X402ConditionalEscrow": {
+      "contractName": "X402ConditionalEscrow",
+      "contractAddress": "0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512",
+      "deployer": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+      "txHash": "0x258d62376ca490ad633ce424863eebe7c6754a185d8bf3853af508c1fdc678e0",
+      "blockNumber": 21500002,
+      "blockTimestamp": 1798263223,
+      "gasUsed": "677308",
+      "bytecodeSizeBytes": 3414
+    },
+    "ERC8004AgentRegistry": {
+      "contractName": "ERC8004AgentRegistry",
+      "contractAddress": "0x9fE46736679d2D9a65F0992F2272dE9f3c7fa6e0",
+      "deployer": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+      "txHash": "0xaf2982292ff56776daf4f9f2c5bb438f1a2ad2a01a83cd6314f9786cacf55985",
+      "blockNumber": 21500003,
+      "blockTimestamp": 1798263223,
+      "gasUsed": "637957",
+      "bytecodeSizeBytes": 3112
+    },
+    "InvariantCircuitBreakerHook": {
+      "contractName": "InvariantCircuitBreakerHook",
+      "contractAddress": "0xCf7Ed3AccA5a467e9e704C703E8D87F634fB0Fc9",
+      "deployer": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+      "txHash": "0xfd3203f187a56843782d9cff8564e0d16577d4a335aceb66355ef12bc7a75ab9",
+      "blockNumber": 21500004,
+      "blockTimestamp": 1798263223,
+      "gasUsed": "681514",
+      "bytecodeSizeBytes": 3413
+    },
+    "GuardedERC4626Vault": {
+      "contractName": "GuardedERC4626Vault",
+      "contractAddress": "0xDc64a140Aa3E981100a9becA4E685f962f0cF6C9",
+      "deployer": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+      "txHash": "0x8bff8b6027ff635708847df02e2a0bf774713e334f07b9c23ca9db021648450e",
+      "blockNumber": 21500005,
+      "blockTimestamp": 1798263223,
+      "gasUsed": "602913",
+      "bytecodeSizeBytes": 2938
+    }
+  }
+}

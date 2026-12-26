@@ -1,0 +1,29 @@
+{
+  "name": "@hackathon/web3-mcp-server",
+  "version": "1.0.0",
+  "type": "module",
+  "bin": {
+    "web3-mcp-server": "./src/index.ts"
+  },
+  "exports": {
+    ".": "./src/server.ts"
+  },
+  "scripts": {
+    "start": "tsx src/index.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "build": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@hackathon/core": "workspace:*",
+    "@hackathon/web3-core": "workspace:*",
+    "viem": "^2.21.54",
+    "zod": "^3.24.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8"
+  }
+}

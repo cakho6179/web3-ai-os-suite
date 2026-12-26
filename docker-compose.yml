@@ -1,0 +1,87 @@
+services:
+  aegismesh-os:
+    build: .
+    command: pnpm --filter @hackathon/aegismesh-os start:api
+    environment:
+      PORT: "4104"
+      HOST: "0.0.0.0"
+      SERVE_STATIC: "true"
+      CORS_ORIGIN: ${CORS_ORIGIN:-*}
+      API_KEY: ${API_KEY:-}
+      RPC_URL: ${RPC_URL:-https://sepolia.base.org}
+      SENTINEL_URL: http://sentineltwin-os:4105
+      CURATOR_URL: http://curator-os:4106
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+    ports:
+      - "4104:4104"
+    volumes:
+      - aegis-data:/app/apps/aegismesh-os/.data
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4104/api/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  sentineltwin-os:
+    build: .
+    command: pnpm --filter @hackathon/sentineltwin-os start:api
+    environment:
+      PORT: "4105"
+      HOST: "0.0.0.0"
+      SERVE_STATIC: "true"
+      CORS_ORIGIN: ${CORS_ORIGIN:-*}
+      API_KEY: ${API_KEY:-}
+      RPC_URL: ${RPC_URL:-https://sepolia.base.org}
+      AEGIS_URL: http://aegismesh-os:4104
+      CURATOR_URL: http://curator-os:4106
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+    ports:
+      - "4105:4105"
+    volumes:
+      - sentinel-data:/app/apps/sentineltwin-os/.data
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4105/api/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  curator-os:
+    build: .
+    command: pnpm --filter @hackathon/curator-os start:api
+    environment:
+      PORT: "4106"
+      HOST: "0.0.0.0"
+      SERVE_STATIC: "true"
+      CORS_ORIGIN: ${CORS_ORIGIN:-*}
+      API_KEY: ${API_KEY:-}
+      RPC_URL: ${RPC_URL:-https://sepolia.base.org}
+      AEGIS_URL: http://aegismesh-os:4104
+      SENTINEL_URL: http://sentineltwin-os:4105
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+    ports:
+      - "4106:4106"
+    volumes:
+      - curator-data:/app/apps/curator-os/.data
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4106/api/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  portal:
+    build: .
+    command: pnpm --filter @hackathon/portal exec vite preview --host 0.0.0.0 --port 5100
+    depends_on:
+      - aegismesh-os
+      - sentineltwin-os
+      - curator-os
+    ports:
+      - "5100:5100"
+
+volumes:
+  aegis-data:
+  sentinel-data:
+  curator-data:
