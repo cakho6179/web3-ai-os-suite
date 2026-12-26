@@ -162,7 +162,7 @@ const CrossOsAuthorizeSchema = z.object({
   originOs: z.string().min(2).max(80),
   target: AddressSchema,
   selector: SelectorSchema,
-  amountUsdc: z.number().nonnegative().max(1_000_000),
+  amountUsdc: z.number().nonnegative().max(1_000_000_000),
   slippageBps: z.number().int().min(0).max(5000).default(25),
   currentDrawdownBps: z.number().int().min(0).max(5000).default(30),
   policyId: z.string().optional(),

@@ -271,6 +271,88 @@ describe("CuratorOS Production Upgrade", () => {
     expect(offBody.data.report.aegisCheck.reachable).toBe(false);
   });
 
+  it("POST /api/proposals/:id/cross-verify sends tvlUsd/outflowUsd schema and parses blocked responses fail-closed", async () => {
+    const capturedBodies: Record<string, unknown>[] = [];
+    const mockPassFetch: typeof fetch = async (input, init) => {
+      const url = String(input);
+      if (url.includes("/api/cross-os/verify-tx")) {
+        capturedBodies.push(JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>);
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            data: { safe: true, blocked: false, reason: "Cleared by InvariantCircuitBreakerHook" },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return new Response(
+        JSON.stringify({ ok: true, data: { authorized: true, decision: "ALLOW", reasons: ["Policy ok"] } }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    };
+
+    const appPass = makeTestApp({ fetchFn: mockPassFetch });
+    const statePass = (await (await appPass.request("/api/state")).json()) as {
+      data: { proposals: Array<{ id: string }> };
+    };
+    const propId = statePass.data.proposals[0]!.id;
+    const passRes = await appPass.request(`/api/proposals/${propId}/cross-verify`, { method: "POST" });
+    expect(passRes.status).toBe(200);
+    const passBody = (await passRes.json()) as {
+      data: {
+        report: {
+          overallApproved: boolean;
+          sentinelCheck: { approved: boolean; summary: string };
+          aegisCheck: { approved: boolean };
+        };
+      };
+    };
+    expect(passBody.data.report.overallApproved).toBe(true);
+    expect(passBody.data.report.sentinelCheck.approved).toBe(true);
+    expect(passBody.data.report.sentinelCheck.summary).toContain("InvariantCircuitBreakerHook");
+    expect(passBody.data.report.aegisCheck.approved).toBe(true);
+    const capturedSentinelBody = capturedBodies[0];
+    expect(typeof capturedSentinelBody?.["tvlUsd"]).toBe("number");
+    expect(Number(capturedSentinelBody?.["tvlUsd"])).toBeGreaterThan(0);
+    expect(typeof capturedSentinelBody?.["outflowUsd"]).toBe("number");
+    expect(typeof capturedSentinelBody?.["oracleDeviationBps"]).toBe("number");
+    expect(typeof capturedSentinelBody?.["postCollateralRatioBps"]).toBe("number");
+
+    const mockBlockFetch: typeof fetch = async (input) => {
+      const url = String(input);
+      if (url.includes("/api/cross-os/verify-tx")) {
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            data: { safe: false, blocked: true, reason: "InvariantViolated(INV_MAX_BLOCK_OUTFLOW)" },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return new Response(
+        JSON.stringify({ ok: true, data: { authorized: false, decision: "BLOCK" } }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    };
+
+    const appBlock = makeTestApp({ fetchFn: mockBlockFetch });
+    const blockRes = await appBlock.request(`/api/proposals/${propId}/cross-verify`, { method: "POST" });
+    expect(blockRes.status).toBe(200);
+    const blockBody = (await blockRes.json()) as {
+      data: {
+        report: {
+          overallApproved: boolean;
+          sentinelCheck: { approved: boolean; summary: string };
+          aegisCheck: { approved: boolean };
+        };
+      };
+    };
+    expect(blockBody.data.report.overallApproved).toBe(false);
+    expect(blockBody.data.report.sentinelCheck.approved).toBe(false);
+    expect(blockBody.data.report.sentinelCheck.summary).toContain("InvariantViolated");
+    expect(blockBody.data.report.aegisCheck.approved).toBe(false);
+  });
+
   it("POST /api/proofs/:id/cosign rejects invalid signatures (400) and accepts valid EIP-712 co-signature", async () => {
     const app = makeTestApp();
     const proofsRes = await app.request("/api/proofs");

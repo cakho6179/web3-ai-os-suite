@@ -47,7 +47,7 @@ Digital Twin Contagion Graph
 
 ## 4. Verified Metrics & Quality Baseline
 
-- **Automated Test Suite:** `29/29` passing in `apps/sentineltwin-os/tests/sentineltwin.test.ts` (part of the suite-wide `163`-test baseline across all workspace packages).
+- **Automated Test Suite:** `29/29` passing in `apps/sentineltwin-os/tests/sentineltwin.test.ts` (part of the suite-wide `169`-test suite across all workspace packages).
 - **Benign Replay Accuracy:** `200/200` historical benign transactions cleared (`0.0%` false-positive rate) before promoting invariants to `HARD_REVERT`.
 - **On-Chain Proof-of-Immunity:** `checkAndGuard()` reverts with `InvariantViolated(bytes32)` in `HARD_REVERT` mode, holding exploit drain at **`$0`**.
 - **Contract Compilation:** `2/2` core Solidity `0.8.28` contracts (`InvariantCircuitBreakerHook`, `ERC7579PolicyGuard`) compile with `0` errors.

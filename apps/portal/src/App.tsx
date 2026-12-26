@@ -313,7 +313,7 @@ const QUICK_COMMANDS: CommandItem[] = [
   {
     id: "verify-all",
     group: "CI Verification",
-    label: "Typecheck, 163 Tests & Build",
+    label: "Typecheck, 169 Tests & Build",
     description: "Mirrors GitHub Actions CI across all 11 monorepo workspace projects.",
     command: "pnpm typecheck && pnpm test && pnpm build",
   },
@@ -654,7 +654,7 @@ export function App() {
             )}
           </a>
           <span className="readiness-pill">
-            <strong>163</strong> verified tests
+            <strong>169</strong> verified tests
           </span>
           <span className="readiness-pill">
             <strong>5</strong> Solidity ^0.8.28 contracts
@@ -1061,7 +1061,7 @@ export function App() {
           @hackathon/web3-core (Solidity ^0.8.28 · EthereumJS Cancun · viem · EIP-712 · ERC-7579 ·
           x402 · ERC-4626)
         </span>
-        <span>Portal :5100 · React 19 + Hono + Zod + TypeScript · 163/163 tests</span>
+        <span>Portal :5100 · React 19 + Hono + Zod + TypeScript · 169/169 tests</span>
       </footer>
     </main>
   );

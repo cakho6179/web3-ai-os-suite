@@ -39,8 +39,8 @@ Institutional on-chain credit and yield allocation has shifted from monolithic l
 
 | Package / App | Test Suite Breakdown | Status |
 | :--- | :--- | :--- |
-| **`@hackathon/curator-os`** | `engine.test.ts` (`10`) · `api.test.ts` (`11`) · `production.test.ts` (`9`) · `workflow.test.ts` (`3`) | **`33 / 33` passing** |
-| **Monorepo Baseline (`f97c4fc`)** | `core` (`9`), `web3-core` (`13`), `web3-mcp-server` (`2`), `crew-os` (`19`), `forge-os` (`15`), `intent-os` (`16`), `aegismesh-os` (`30`), `sentineltwin-os` (`29`), `curator-os` (`30` → **`33`**) | **`166` total (with +3 workflow tests)** |
+| **`@hackathon/curator-os`** | `engine.test.ts` (`10`) · `api.test.ts` (`11`) · `production.test.ts` (`10`) · `workflow.test.ts` (`3`) | **`34 / 34` passing** |
+| **Monorepo Total (`v2.0.1`)** | `core` (`9`), `web3-core` (`13`), `web3-mcp-server` (`2`), `crew-os` (`19`), `forge-os` (`15`), `intent-os` (`16`), `aegismesh-os` (`32`), `sentineltwin-os` (`29`), `curator-os` (`34`) | **`169 / 169` passing** |
 
 ---
 

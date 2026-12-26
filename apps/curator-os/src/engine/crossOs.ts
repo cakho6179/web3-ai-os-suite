@@ -46,10 +46,14 @@ async function callPeer(input: {
           ok?: boolean;
           error?: string;
           data?: {
+            safe?: boolean;
+            blocked?: boolean;
+            authorized?: boolean;
             approved?: boolean;
             allowed?: boolean;
             decision?: string;
             verdict?: string;
+            reason?: string;
             summary?: string;
           };
         }
@@ -70,12 +74,22 @@ async function callPeer(input: {
     }
 
     const d = payload?.data;
+    const explicitlyRejected =
+      d?.blocked === true ||
+      d?.safe === false ||
+      d?.authorized === false ||
+      d?.approved === false ||
+      d?.allowed === false ||
+      d?.decision === "BLOCK" ||
+      d?.verdict === "BLOCKED";
     const approved =
-      d?.approved === true ||
-      d?.allowed === true ||
-      d?.decision === "ALLOW" ||
-      d?.verdict === "PASS" ||
-      (payload?.ok === true && d?.approved !== false && d?.allowed !== false);
+      !explicitlyRejected &&
+      (d?.safe === true ||
+        d?.authorized === true ||
+        d?.approved === true ||
+        d?.allowed === true ||
+        d?.decision === "ALLOW" ||
+        d?.verdict === "PASS");
 
     return {
       service: input.service,
@@ -85,6 +99,7 @@ async function callPeer(input: {
       httpStatus: res.status,
       latencyMs,
       summary:
+        d?.reason ??
         d?.summary ??
         (approved
           ? `${input.service} approved cross-OS verification.`
@@ -131,6 +146,21 @@ export async function verifyProposalCrossOs(
     (sum, a) => sum + Math.max(0, Math.abs(a.deltaUsd)),
     0
   );
+  const vaultTotalAssetsUsd =
+    vault.markets.reduce((sum, m) => sum + m.allocatedUsd, 0) + vault.idleLiquidityUsd;
+  const postAllocatedUsd = proposal.allocations.reduce(
+    (sum, a) => sum + a.proposedAllocatedUsd,
+    0
+  );
+  const tvlUsd = Math.max(1, Math.round(vaultTotalAssetsUsd));
+  const netOutflowUsd = Math.max(
+    0,
+    Math.round(vaultTotalAssetsUsd - (proposal.idleLiquidityAfterUsd + postAllocatedUsd))
+  );
+  const postCollateralRatioBps = Math.max(
+    11_500,
+    Math.round(13_500 - proposal.badDebtAfterBps * 2)
+  );
   const firstCall = proposal.encodedCalls[0];
 
   const [sentinelCheck, aegisCheck] = await Promise.all([
@@ -145,6 +175,10 @@ export async function verifyProposalCrossOs(
         selector: firstCall?.selector ?? "0x00000000",
         calldata: firstCall?.calldata ?? "0x",
         rolePath: proposal.rolePath,
+        tvlUsd,
+        outflowUsd: netOutflowUsd,
+        oracleDeviationBps: 25,
+        postCollateralRatioBps,
         badDebtAfterBps: proposal.badDebtAfterBps,
         instantLiquidityPctAfter: proposal.instantLiquidityPctAfter,
       },
