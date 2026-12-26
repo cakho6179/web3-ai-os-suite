@@ -1,10 +1,17 @@
-import { Bot, CheckCircle2, ShieldBan, Sparkles, Zap } from "lucide-react";
+import {
+  Bot,
+  CheckCircle2,
+  Network,
+  ShieldBan,
+  Sparkles,
+  Zap,
+} from "lucide-react";
 import type {
   HydratedVaultView,
   RebalanceProposal,
   RiskAgentAlert,
 } from "../shared/types.js";
-import { fmtBps, fmtPct, fmtUsd } from "../client/format.js";
+import { fmtBps, fmtPct, fmtUsd, shortHex } from "../client/format.js";
 
 interface Props {
   vault: HydratedVaultView;
@@ -13,6 +20,7 @@ interface Props {
   busy: boolean;
   onSynthesize: () => Promise<void>;
   onTestUnsafe55: () => Promise<void>;
+  onCrossVerify: (id: string) => Promise<void>;
   onExecuteProposal: (id: string) => Promise<void>;
 }
 
@@ -31,6 +39,7 @@ export function MultiAgentRebalanceTab({
   busy,
   onSynthesize,
   onTestUnsafe55,
+  onCrossVerify,
   onExecuteProposal,
 }: Props) {
   const vaultAlerts = alerts.filter((a) => a.vaultId === vault.id);
@@ -114,6 +123,7 @@ export function MultiAgentRebalanceTab({
               const isBlocked = prop.status === "BLOCKED";
               const isExecuted = prop.status === "EXECUTED";
               const isQueued = prop.status === "PENDING_TIMELOCK";
+              const cross = prop.crossOsVerification;
               return (
                 <div
                   key={prop.id}
@@ -161,39 +171,54 @@ export function MultiAgentRebalanceTab({
                           {prop.status}
                         </span>
                         <span className="pill pill-neutral">{prop.agentSource}</span>
+                        {prop.evmReceipts && prop.evmReceipts.length > 0 && (
+                          <span className="pill pill-emerald mono">
+                            EVM: {prop.evmReceipts.length} TX
+                          </span>
+                        )}
                       </div>
                       <div style={{ fontWeight: 700, fontSize: 14.5 }}>{prop.title}</div>
                     </div>
 
-                    <button
-                      className={`btn btn-sm ${
-                        isBlocked
-                          ? ""
-                          : prop.rolePath === "SENTINEL_FAST_PATH"
-                            ? "btn-emerald"
-                            : "btn-cobalt"
-                      }`}
-                      disabled={busy || isBlocked || isExecuted || isQueued}
-                      onClick={() => onExecuteProposal(prop.id)}
-                    >
-                      {isExecuted ? (
-                        <>
-                          <CheckCircle2 size={13} /> Executed
-                        </>
-                      ) : isQueued ? (
-                        "Queued in Timelock"
-                      ) : isBlocked ? (
-                        <>
-                          <ShieldBan size={13} /> Blocked (422)
-                        </>
-                      ) : prop.rolePath === "SENTINEL_FAST_PATH" ? (
-                        <>
-                          <Zap size={13} /> Execute Sentinel Fast-Path
-                        </>
-                      ) : (
-                        "Queue Curator Timelock"
-                      )}
-                    </button>
+                    <div className="row-wrap">
+                      <button
+                        className="btn btn-sm"
+                        disabled={busy}
+                        onClick={() => void onCrossVerify(prop.id)}
+                      >
+                        <Network size={13} />
+                        Cross-OS Verify (SentinelTwin + AegisMesh)
+                      </button>
+                      <button
+                        className={`btn btn-sm ${
+                          isBlocked
+                            ? ""
+                            : prop.rolePath === "SENTINEL_FAST_PATH"
+                              ? "btn-emerald"
+                              : "btn-cobalt"
+                        }`}
+                        disabled={busy || isBlocked || isExecuted || isQueued}
+                        onClick={() => void onExecuteProposal(prop.id)}
+                      >
+                        {isExecuted ? (
+                          <>
+                            <CheckCircle2 size={13} /> Executed
+                          </>
+                        ) : isQueued ? (
+                          "Queued in Timelock"
+                        ) : isBlocked ? (
+                          <>
+                            <ShieldBan size={13} /> Blocked (422)
+                          </>
+                        ) : prop.rolePath === "SENTINEL_FAST_PATH" ? (
+                          <>
+                            <Zap size={13} /> Execute Sentinel Fast-Path
+                          </>
+                        ) : (
+                          "Queue Curator Timelock"
+                        )}
+                      </button>
+                    </div>
                   </div>
 
                   {/* Before / After Projections */}
@@ -255,6 +280,69 @@ export function MultiAgentRebalanceTab({
                       </div>
                     </div>
                   </div>
+
+                  {/* Cross-OS Peer Verification Result */}
+                  {cross && (
+                    <div className="peer-strip" style={{ marginTop: 10 }}>
+                      <div className="row-between">
+                        <strong style={{ fontSize: 11.5 }}>
+                          Cross-OS Verification Report
+                        </strong>
+                        <span
+                          className={`pill ${
+                            cross.overallApproved ? "pill-emerald" : "pill-amber"
+                          }`}
+                        >
+                          {cross.overallApproved ? "ALL PEERS APPROVED" : "PARTIAL / OFFLINE"}
+                        </span>
+                      </div>
+                      <div className="grid-2" style={{ gap: 8, marginTop: 6 }}>
+                        {[cross.sentinelCheck, cross.aegisCheck].map((peer) => (
+                          <div className="calldata-line" key={peer.service}>
+                            <div className="row-between">
+                              <span className="mono" style={{ fontSize: 11, fontWeight: 600 }}>
+                                {peer.service}
+                              </span>
+                              <span
+                                className={`pill ${
+                                  !peer.reachable
+                                    ? "pill-neutral"
+                                    : peer.approved
+                                      ? "pill-emerald"
+                                      : "pill-crimson"
+                                }`}
+                              >
+                                {!peer.reachable
+                                  ? "OFFLINE"
+                                  : peer.approved
+                                    ? "APPROVED"
+                                    : "REJECTED"}
+                              </span>
+                            </div>
+                            <span style={{ fontSize: 11, color: "var(--muted)" }}>
+                              {peer.summary} ({peer.latencyMs}ms)
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Real EVM Receipts */}
+                  {prop.evmReceipts && prop.evmReceipts.length > 0 && (
+                    <div className="row-wrap" style={{ marginTop: 8 }}>
+                      {prop.evmReceipts.map((r, idx) => (
+                        <span
+                          key={`${prop.id}-rcpt-${idx}`}
+                          className={`pill mono ${
+                            r.status === "SUCCESS" ? "pill-emerald" : "pill-crimson"
+                          }`}
+                        >
+                          {r.functionName}() · blk #{r.blockNumber} · {shortHex(r.txHash, 8, 4)} · {r.gasUsed} gas
+                        </span>
+                      ))}
+                    </div>
+                  )}
 
                   {/* Rationale */}
                   <ul

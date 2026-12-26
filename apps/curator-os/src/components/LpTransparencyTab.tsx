@@ -1,9 +1,17 @@
-import { CheckCircle2, FileCheck2, ShieldCheck, XCircle } from "lucide-react";
+import {
+  CheckCircle2,
+  FileCheck2,
+  PenLine,
+  ShieldCheck,
+  Sparkles,
+  XCircle,
+} from "lucide-react";
 import type { LpRiskProofCard } from "../shared/types.js";
 import { fmtPct, fmtTime, fmtUsd, shortHex } from "../client/format.js";
 
 export interface ProofVerifyResult {
   valid: boolean;
+  evmAnchoredVerified?: boolean;
   signer: string;
   signerRole: string;
   payloadHash: string;
@@ -13,15 +21,21 @@ export interface ProofVerifyResult {
 interface Props {
   proofs: LpRiskProofCard[];
   verifications: Record<string, ProofVerifyResult>;
+  walletAddress: string | null;
   busy: boolean;
   onVerifyProof: (id: string) => Promise<void>;
+  onGenerateMemo: (id: string) => Promise<void>;
+  onCoSignProof: (card: LpRiskProofCard) => Promise<void>;
 }
 
 export function LpTransparencyTab({
   proofs,
   verifications,
+  walletAddress,
   busy,
   onVerifyProof,
+  onGenerateMemo,
+  onCoSignProof,
 }: Props) {
   return (
     <div className="stack-md">
@@ -30,7 +44,8 @@ export function LpTransparencyTab({
           <h2 className="section-title">LP Transparency &amp; EIP-712 Proof Hub</h2>
           <p className="section-sub">
             Every defensive rebalance emits a cryptographically signed EIP-712 Explainable
-            Risk Proof Card for institutional LPs, fintech distributors, and compliance audits.
+            Risk Proof Card anchored into <span className="mono">GuardedERC4626Vault.anchoredProofs</span>,
+            with AI executive memos and live MetaMask co-signing.
           </p>
         </div>
         <span className="pill pill-emerald mono">
@@ -51,7 +66,7 @@ export function LpTransparencyTab({
                 }`,
               }}
             >
-              <div className="panel-header">
+              <div className="panel-header" style={{ flexWrap: "wrap" }}>
                 <div className="row-wrap">
                   <span className="mono" style={{ fontWeight: 700, fontSize: 12 }}>
                     {card.id}
@@ -60,6 +75,11 @@ export function LpTransparencyTab({
                   <span className="pill pill-cobalt mono">
                     {card.envelope.signerRole.toUpperCase()} SIGNED
                   </span>
+                  {card.evmAnchoredOnChain && (
+                    <span className="pill pill-emerald mono">
+                      EVM ANCHORED
+                    </span>
+                  )}
                   {check && (
                     <span
                       className={`pill ${check.valid ? "pill-emerald" : "pill-crimson"}`}
@@ -76,14 +96,37 @@ export function LpTransparencyTab({
                     </span>
                   )}
                 </div>
-                <button
-                  className="btn btn-primary btn-sm"
-                  disabled={busy}
-                  onClick={() => onVerifyProof(card.id)}
-                >
-                  <ShieldCheck size={13} />
-                  Verify EIP-712 Signature
-                </button>
+                <div className="row-wrap">
+                  <button
+                    className="btn btn-sm"
+                    disabled={busy}
+                    onClick={() => void onGenerateMemo(card.id)}
+                  >
+                    <Sparkles size={13} />
+                    Generate AI LP Risk Memo
+                  </button>
+                  <button
+                    className="btn btn-cobalt btn-sm"
+                    disabled={busy}
+                    onClick={() => void onCoSignProof(card)}
+                    title={
+                      walletAddress
+                        ? `Co-sign using ${walletAddress}`
+                        : "Connect MetaMask first to co-sign"
+                    }
+                  >
+                    <PenLine size={13} />
+                    Co-Sign with MetaMask
+                  </button>
+                  <button
+                    className="btn btn-primary btn-sm"
+                    disabled={busy}
+                    onClick={() => void onVerifyProof(card.id)}
+                  >
+                    <ShieldCheck size={13} />
+                    Verify EIP-712 Signature
+                  </button>
+                </div>
               </div>
 
               <div className="panel-body stack-md">
@@ -131,6 +174,80 @@ export function LpTransparencyTab({
                   </div>
                 </div>
 
+                {/* Real EVM anchoredProofs Receipt */}
+                {card.evmAnchorReceipt && (
+                  <div className="evm-strip" style={{ borderLeft: "3px solid var(--emerald)" }}>
+                    <div className="row-wrap">
+                      <span className="pill pill-emerald mono">anchoredProofs STORAGE CONFIRMED</span>
+                      <span className="mono" style={{ fontSize: 11 }}>
+                        tx: {shortHex(card.evmAnchorReceipt.txHash, 12, 8)} · blk #{card.evmAnchorReceipt.blockNumber} · {card.evmAnchorReceipt.gasUsed} gas
+                      </span>
+                    </div>
+                    <span className="mono" style={{ fontSize: 10.5, color: "var(--muted)" }}>
+                      contract: {shortHex(card.evmAnchorReceipt.contractAddress, 10, 6)}
+                    </span>
+                  </div>
+                )}
+
+                {/* Verified Co-Signers Badges */}
+                {card.coSigners && card.coSigners.length > 0 && (
+                  <div className="calldata-line">
+                    <span className="kpi-label">Verified Wallet Co-Signers ({card.coSigners.length})</span>
+                    <div className="row-wrap" style={{ marginTop: 4 }}>
+                      {card.coSigners.map((cs) => (
+                        <span key={`${cs.signer}-${cs.signedAt}`} className="pill pill-emerald mono">
+                          <CheckCircle2 size={11} />
+                          {shortHex(cs.signer, 8, 6)} · {fmtTime(cs.signedAt)}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* AI Institutional LP Risk Memo */}
+                {card.memo && (
+                  <div className="memo-panel">
+                    <div className="row-between">
+                      <strong style={{ fontSize: 12.5 }}>
+                        Institutional LP Risk Memo
+                      </strong>
+                      <span className={`pill mono ${card.memo.mode === "live" ? "pill-emerald" : "pill-cobalt"}`}>
+                        {card.memo.provider} · {card.memo.mode}
+                      </span>
+                    </div>
+                    <p style={{ fontSize: 12.5, margin: "6px 0" }}>{card.memo.summary}</p>
+                    <div className="grid-2" style={{ gap: 10, marginTop: 6 }}>
+                      <div>
+                        <div className="kpi-label">Risk Findings</div>
+                        <ul className="memo-list">
+                          {card.memo.riskFindings.map((item, i) => (
+                            <li key={i}>{item}</li>
+                          ))}
+                        </ul>
+                      </div>
+                      <div>
+                        <div className="kpi-label">Actions Taken</div>
+                        <ul className="memo-list">
+                          {card.memo.actionsTaken.map((item, i) => (
+                            <li key={i}>{item}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    </div>
+                    <div style={{ marginTop: 6, fontSize: 11.5, color: "var(--muted)" }}>
+                      <strong>Attestation:</strong> {card.memo.cryptographicAttestation}
+                    </div>
+                    <div style={{ marginTop: 6 }}>
+                      <div className="kpi-label">Next Monitoring Triggers</div>
+                      <ul className="memo-list">
+                        {card.memo.nextMonitoringTriggers.map((item, i) => (
+                          <li key={i}>{item}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  </div>
+                )}
+
                 {/* Cryptographic Envelope */}
                 <div className="grid-2" style={{ gap: 10 }}>
                   <div className="calldata-line">
@@ -166,7 +283,9 @@ export function LpTransparencyTab({
                       Live ECDSA recovery confirmed signer{" "}
                       <strong>{shortHex(check.signer, 10, 6)}</strong> matches{" "}
                       <strong>{card.envelope.signerRole}</strong> for payloadHash{" "}
-                      {shortHex(check.payloadHash, 10, 6)} at {fmtTime(check.verifiedAt)}.
+                      {shortHex(check.payloadHash, 10, 6)}
+                      {check.evmAnchoredVerified ? " · EVM anchoredProofs=TRUE" : ""} at{" "}
+                      {fmtTime(check.verifiedAt)}.
                     </span>
                   </div>
                 )}

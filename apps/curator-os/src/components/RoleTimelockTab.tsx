@@ -1,4 +1,12 @@
-import { CheckCircle2, Clock, Code2, ShieldAlert, Zap } from "lucide-react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Clock,
+  Code2,
+  Network,
+  ShieldAlert,
+  Zap,
+} from "lucide-react";
 import type {
   HydratedVaultView,
   RebalanceProposal,
@@ -12,7 +20,8 @@ interface Props {
   timelocks: TimelockQueueEntry[];
   busy: boolean;
   onExecuteProposal: (id: string) => Promise<void>;
-  onAcceptTimelock: (id: string) => Promise<void>;
+  onCrossVerify: (id: string) => Promise<void>;
+  onAcceptTimelock: (id: string, advanceEvmClock: boolean) => Promise<void>;
 }
 
 export function RoleTimelockTab({
@@ -21,6 +30,7 @@ export function RoleTimelockTab({
   timelocks,
   busy,
   onExecuteProposal,
+  onCrossVerify,
   onAcceptTimelock,
 }: Props) {
   const vaultProposals = proposals.filter((p) => p.vaultId === vault.id);
@@ -42,7 +52,8 @@ export function RoleTimelockTab({
           <p className="section-sub">
             De-risking actions execute instantly via the <strong>Sentinel</strong> role;
             cap increases queue behind the <strong>{vault.timelockSeconds / 3600}h Curator Timelock</strong>.
-            Every step compiles real ABI-encoded calldata for <span className="mono">GuardedERC4626Vault.sol</span>.
+            Every call runs on the embedded <strong>EthereumJS Cancun EVM</strong> against{" "}
+            <span className="mono">GuardedERC4626Vault.sol</span>.
           </p>
         </div>
       </div>
@@ -136,26 +147,50 @@ export function RoleTimelockTab({
                     </span>
                   </div>
                   <div style={{ fontWeight: 600, fontSize: 13, marginTop: 4 }}>{p.title}</div>
-                  <div className="row-between" style={{ marginTop: 8 }}>
+                  <div className="row-between" style={{ marginTop: 8, gap: 6, flexWrap: "wrap" }}>
                     <span className="mono" style={{ fontSize: 11.5 }}>
                       Bad Debt: {fmtUsd(p.badDebtBeforeUsd, true)} → {fmtUsd(p.badDebtAfterUsd, true)}
                     </span>
-                    <button
-                      className="btn btn-emerald btn-sm"
-                      disabled={busy || p.status !== "PROPOSED"}
-                      onClick={() => onExecuteProposal(p.id)}
-                    >
-                      {p.status === "EXECUTED" ? (
-                        <>
-                          <CheckCircle2 size={12} /> Executed
-                        </>
-                      ) : (
-                        <>
-                          <ShieldAlert size={12} /> Execute Emergency Cut
-                        </>
-                      )}
-                    </button>
+                    <div className="row-wrap">
+                      <button
+                        className="btn btn-sm"
+                        disabled={busy}
+                        onClick={() => void onCrossVerify(p.id)}
+                      >
+                        <Network size={12} /> Cross-OS Verify
+                      </button>
+                      <button
+                        className="btn btn-emerald btn-sm"
+                        disabled={busy || p.status !== "PROPOSED"}
+                        onClick={() => void onExecuteProposal(p.id)}
+                      >
+                        {p.status === "EXECUTED" ? (
+                          <>
+                            <CheckCircle2 size={12} /> Executed
+                          </>
+                        ) : (
+                          <>
+                            <ShieldAlert size={12} /> Execute Emergency Cut
+                          </>
+                        )}
+                      </button>
+                    </div>
                   </div>
+                  {p.crossOsVerification && (
+                    <div className="row-wrap" style={{ marginTop: 8 }}>
+                      <span
+                        className={`pill ${
+                          p.crossOsVerification.overallApproved ? "pill-emerald" : "pill-amber"
+                        }`}
+                      >
+                        Cross-OS: {p.crossOsVerification.overallApproved ? "APPROVED" : "PARTIAL/OFFLINE"}
+                      </span>
+                      <span className="mono" style={{ fontSize: 10.5, color: "var(--muted)" }}>
+                        Sentinel: {p.crossOsVerification.sentinelCheck.reachable ? (p.crossOsVerification.sentinelCheck.approved ? "OK" : "DENY") : "OFFLINE"} ·
+                        Aegis: {p.crossOsVerification.aegisCheck.reachable ? (p.crossOsVerification.aegisCheck.approved ? "OK" : "DENY") : "OFFLINE"}
+                      </span>
+                    </div>
+                  )}
                 </div>
               ))
             )}
@@ -188,12 +223,12 @@ export function RoleTimelockTab({
                   <div style={{ fontWeight: 600, fontSize: 13, marginTop: 4 }}>{p.title}</div>
                   <div className="row-between" style={{ marginTop: 8 }}>
                     <span style={{ fontSize: 11.5, color: "var(--muted)" }}>
-                      Emits submitCap() calldata
+                      Emits real EVM submitCap() tx
                     </span>
                     <button
                       className="btn btn-cobalt btn-sm"
                       disabled={busy}
-                      onClick={() => onExecuteProposal(p.id)}
+                      onClick={() => void onExecuteProposal(p.id)}
                     >
                       Queue in Timelock
                     </button>
@@ -231,20 +266,54 @@ export function RoleTimelockTab({
                     Supply Cap: {fmtUsd(tl.previousCapUsd, true)} →{" "}
                     <strong>{fmtUsd(tl.proposedCapUsd, true)}</strong>
                   </div>
-                  <div className="row-between" style={{ marginTop: 6 }}>
-                    <span style={{ fontSize: 11, color: "var(--muted)" }}>
-                      {tl.status === "ACCEPTED"
-                        ? `Accepted ${fmtTime(tl.acceptedAt ?? tl.validAt)}`
-                        : `Matures at ${fmtTime(tl.validAt)}`}
-                    </span>
-                    <button
-                      className="btn btn-primary btn-sm"
-                      disabled={busy || tl.status === "ACCEPTED"}
-                      onClick={() => onAcceptTimelock(tl.id)}
-                    >
-                      {tl.status === "ACCEPTED" ? "Accepted" : "Accept Matured Timelock"}
-                    </button>
+                  <div style={{ fontSize: 11, color: "var(--muted)", marginTop: 3 }}>
+                    {tl.status === "ACCEPTED"
+                      ? `Accepted ${fmtTime(tl.acceptedAt ?? tl.validAt)}`
+                      : `Matures at ${fmtTime(tl.validAt)}`}
                   </div>
+
+                  {tl.evmSubmitReceipt && (
+                    <div className="mono" style={{ fontSize: 10.5, color: "var(--cobalt)", marginTop: 4 }}>
+                      submitCap tx: {shortHex(tl.evmSubmitReceipt.txHash, 10, 6)} · blk #{tl.evmSubmitReceipt.blockNumber} · {tl.evmSubmitReceipt.gasUsed} gas
+                    </div>
+                  )}
+                  {tl.evmAcceptReceipt && (
+                    <div className="mono" style={{ fontSize: 10.5, color: "var(--emerald)", marginTop: 2 }}>
+                      acceptCap tx: {shortHex(tl.evmAcceptReceipt.txHash, 10, 6)} · blk #{tl.evmAcceptReceipt.blockNumber} · {tl.evmAcceptReceipt.gasUsed} gas
+                    </div>
+                  )}
+
+                  {tl.lastRevertReceipt && (
+                    <div className="warning-banner" style={{ marginTop: 8, padding: "7px 10px" }}>
+                      <div style={{ fontSize: 11.5 }}>
+                        <AlertTriangle size={12} style={{ verticalAlign: "text-bottom", marginRight: 5 }} />
+                        <strong>Real EVM Revert (409):</strong>{" "}
+                        <span className="mono">{tl.lastRevertReceipt.decodedError ?? "TimelockNotElapsed"}</span>{" "}
+                        · blk #{tl.lastRevertReceipt.blockNumber} · {tl.lastRevertReceipt.gasUsed} gas
+                      </div>
+                    </div>
+                  )}
+
+                  {tl.status === "PENDING_TIMELOCK" && (
+                    <div className="row-wrap" style={{ marginTop: 8 }}>
+                      <button
+                        className="btn btn-crimson btn-sm"
+                        disabled={busy}
+                        onClick={() => void onAcceptTimelock(tl.id, false)}
+                      >
+                        <AlertTriangle size={12} />
+                        Test Early Accept
+                      </button>
+                      <button
+                        className="btn btn-primary btn-sm"
+                        disabled={busy}
+                        onClick={() => void onAcceptTimelock(tl.id, true)}
+                      >
+                        <Clock size={12} />
+                        Advance Clock &amp; Accept
+                      </button>
+                    </div>
+                  )}
                 </div>
               ))
             )}

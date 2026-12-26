@@ -249,6 +249,79 @@ body {
   color: var(--emerald);
 }
 
+.tab-badge.amber {
+  background: var(--amber-soft);
+  color: var(--amber);
+}
+
+/* Embedded EVM, SSE, Cross-OS & Memo Surfaces */
+.evm-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 8px 14px;
+  border: 1px solid var(--border);
+  background: #fbfaf7;
+  border-radius: 2px;
+}
+
+.evm-bar {
+  border-left: 3px solid var(--ink);
+  background: var(--surface);
+}
+
+.peer-strip {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  background: #fbfaf7;
+  border-radius: 2px;
+}
+
+.memo-panel {
+  padding: 12px 14px;
+  border: 1px solid var(--border-strong);
+  border-left: 3px solid var(--cobalt);
+  background: #f8faff;
+  border-radius: 2px;
+}
+
+.memo-list {
+  margin: 4px 0 0;
+  padding-left: 16px;
+  font-size: 12px;
+  color: var(--ink);
+}
+
+.memo-list li {
+  margin-bottom: 2px;
+}
+
+.wallet-btn {
+  letter-spacing: 0.01em;
+}
+
+.sse-pill {
+  border-color: var(--border-strong);
+}
+
+@keyframes ssePulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(4, 120, 87, 0.55);
+  }
+  70% {
+    box-shadow: 0 0 0 6px rgba(4, 120, 87, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(4, 120, 87, 0);
+  }
+}
+
+.status-dot.sse-pulse {
+  animation: ssePulse 850ms ease-out;
+}
+
 /* Workspace Body */
 .workspace {
   max-width: 1440px;
