@@ -1,15 +1,21 @@
 import { useCallback, useEffect, useState } from "react";
 import {
+  Activity,
   Bot,
+  Cpu,
   FileCode2,
   GitCompareArrows,
   Lock,
   Network,
   Shield,
   ShieldCheck,
+  Wallet,
 } from "lucide-react";
+import { connectInjectedWallet, hasInjectedWallet, type ConnectedWallet } from "@hackathon/web3-core";
 import type {
+  AegisEvmStatusResponse,
   AegisMeshSnapshot,
+  AiArchitectResponse,
   ContractsBundleResponse,
   CreateWorkflowInput,
   PatchPolicyInput,
@@ -19,8 +25,8 @@ import type {
   WorkflowRunMode,
   WorkflowRunRecord,
 } from "./shared/types.js";
-import { aegisApi } from "./client/api.js";
-import { formatUsdc } from "./client/format.js";
+import { aegisApi, type ClientX402HandshakeResult } from "./client/api.js";
+import { formatUsdc, shortAddr } from "./client/format.js";
 import { DagStudioTab } from "./components/DagStudioTab.js";
 import { PolicyFirewallTab } from "./components/PolicyFirewallTab.js";
 import { EscrowTab } from "./components/EscrowTab.js";
@@ -33,9 +39,13 @@ type TabId = "dag" | "firewall" | "escrow" | "replay" | "registry" | "vault";
 export default function App() {
   const [tab, setTab] = useState<TabId>("dag");
   const [snapshot, setSnapshot] = useState<AegisMeshSnapshot | null>(null);
+  const [evmStatus, setEvmStatus] = useState<AegisEvmStatusResponse | null>(null);
   const [contractsBundle, setContractsBundle] = useState<ContractsBundleResponse | null>(null);
   const [activeRun, setActiveRun] = useState<WorkflowRunRecord | null>(null);
   const [replayResult, setReplayResult] = useState<ReplayDiffResult | null>(null);
+  const [wallet, setWallet] = useState<ConnectedWallet | null>(null);
+  const [sseState, setSseState] = useState<"connecting" | "live" | "offline">("connecting");
+  const [lastSseEvent, setLastSseEvent] = useState<{ topic: string; summary: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<{ kind: "info" | "success" | "error"; text: string } | null>(null);
 
@@ -47,8 +57,12 @@ export default function App() {
   }, []);
 
   const refreshState = useCallback(async () => {
-    const data = await aegisApi.getState();
+    const [data, evm] = await Promise.all([
+      aegisApi.getState(),
+      aegisApi.getEvmStatus().catch(() => null),
+    ]);
     setSnapshot(data);
+    if (evm) setEvmStatus(evm);
     setActiveRun((prev) => {
       if (!prev) return data.runs[0] ?? null;
       return data.runs.find((r) => r.id === prev.id) ?? data.runs[0] ?? null;
@@ -64,6 +78,70 @@ export default function App() {
       }
     })();
   }, [refreshState, notify]);
+
+  useEffect(() => {
+    const source = new EventSource("/api/events");
+    const handleEvent = (rawEvent: Event) => {
+      const msg = rawEvent as MessageEvent<string>;
+      try {
+        const parsed = JSON.parse(msg.data) as { topic?: string; summary?: string };
+        if (parsed.topic || parsed.summary) {
+          setLastSseEvent({
+            topic: parsed.topic ?? msg.type,
+            summary: parsed.summary ?? "",
+          });
+        }
+      } catch {
+        // Ignore heartbeat or non-JSON frames
+      }
+    };
+
+    source.onopen = () => setSseState("live");
+    source.onerror = () => setSseState("offline");
+    source.onmessage = handleEvent;
+
+    const topics = [
+      "workflow.created",
+      "workflow.architected",
+      "workflow.run",
+      "evm.revert",
+      "escrow.settled",
+      "escrow.refunded",
+      "x402.settled",
+      "cross_os.authorized",
+      "policy.updated",
+      "session.revoked",
+      "approval.decided",
+      "agent.registered",
+    ];
+    for (const topic of topics) {
+      source.addEventListener(topic, handleEvent);
+    }
+
+    return () => {
+      for (const topic of topics) {
+        source.removeEventListener(topic, handleEvent);
+      }
+      source.close();
+    };
+  }, []);
+
+  const handleConnectWallet = async () => {
+    if (!hasInjectedWallet()) {
+      notify(
+        "info",
+        "No EIP-1193 wallet detected (MetaMask, Rabby, or Coinbase Wallet). Using sandbox signer."
+      );
+      return;
+    }
+    try {
+      const connected = await connectInjectedWallet();
+      setWallet(connected);
+      notify("success", `Connected ${shortAddr(connected.address)} on chain ${connected.chainId}.`);
+    } catch (err) {
+      notify("error", err instanceof Error ? err.message : "Wallet connection cancelled");
+    }
+  };
 
   useEffect(() => {
     if (tab === "vault" && !contractsBundle) {
@@ -108,6 +186,45 @@ export default function App() {
       notify("success", `Deployed composable DAG "${created.name}" (${created.id})`);
     } catch (err) {
       notify("error", err instanceof Error ? err.message : "Failed to create workflow");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleAiArchitect = async (
+    prompt: string,
+    policyId?: string
+  ): Promise<AiArchitectResponse | null> => {
+    setBusy(true);
+    try {
+      const res = await aegisApi.aiArchitectWorkflow(prompt, policyId);
+      await refreshState();
+      notify(
+        "success",
+        `AI Architect (${res.provider}/${res.aiMode}) deployed "${res.workflow.name}".`
+      );
+      return res;
+    } catch (err) {
+      notify("error", err instanceof Error ? err.message : "AI workflow architect failed");
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleX402Handshake = async (agentId: string): Promise<ClientX402HandshakeResult | null> => {
+    setBusy(true);
+    try {
+      const res = await aegisApi.runX402ResourceHandshake(agentId);
+      await refreshState();
+      notify(
+        "success",
+        `HTTP ${res.challengeStatus} -> ${res.settlementStatus} settled ${formatUsdc(res.escrow.amountUsdc)} on EVM (${res.evmReceipts.length} txs).`
+      );
+      return res;
+    } catch (err) {
+      notify("error", err instanceof Error ? err.message : "x402 handshake failed");
+      return null;
     } finally {
       setBusy(false);
     }
@@ -231,6 +348,20 @@ export default function App() {
         </div>
 
         <div className="header-status">
+          <span
+            className={`badge ${
+              sseState === "live"
+                ? "badge-emerald"
+                : sseState === "connecting"
+                ? "badge-amber"
+                : "badge-crimson"
+            }`}
+            title={lastSseEvent ? `${lastSseEvent.topic}: ${lastSseEvent.summary}` : "SSE /api/events"}
+          >
+            <span className={`sse-dot ${sseState === "live" ? "live" : ""}`} />
+            <Activity size={11} />
+            {sseState === "live" ? "SSE Live" : sseState === "connecting" ? "SSE Connecting" : "SSE Offline"}
+          </span>
           <span className="badge badge-cyan">
             <span className="status-dot" /> Base Sepolia (84532)
           </span>
@@ -238,9 +369,64 @@ export default function App() {
             <ShieldCheck size={12} />{" "}
             {metrics?.auditIntegrity ? "AuditChain Verified" : "Checking…"}
           </span>
+          <button
+            type="button"
+            className={`wallet-btn ${wallet ? "connected" : ""}`}
+            onClick={handleConnectWallet}
+          >
+            <Wallet size={12} />
+            {wallet
+              ? `${shortAddr(wallet.address)} (${wallet.chainId})`
+              : hasInjectedWallet()
+              ? "Connect Wallet"
+              : "Wallet (Sandbox)"}
+          </button>
           <span className="badge badge-muted">API :4104</span>
         </div>
       </header>
+
+      {evmStatus && (
+        <section className="evm-strip" aria-label="Embedded EthereumJS Cancun EVM status">
+          <div className="evm-strip-group">
+            <span className="evm-kv">
+              <Cpu size={12} color="var(--amber)" />
+              <strong className="val-amber">{evmStatus.engine}</strong>
+              <span>({evmStatus.hardfork})</span>
+            </span>
+            <span className="evm-kv">
+              BLOCK <strong className="val-cyan">#{evmStatus.blockNumber}</strong>
+            </span>
+            <span className="evm-kv">
+              TXS <strong>{evmStatus.txCount}</strong>
+            </span>
+            <span className="evm-kv">
+              GAS <strong>{Number(evmStatus.totalGasUsed).toLocaleString()}</strong>
+            </span>
+            <span className="evm-kv">
+              TREASURY{" "}
+              <strong className="val-emerald">
+                {formatUsdc(Number(evmStatus.principalUsdcBalance) / 1_000_000)}
+              </strong>
+            </span>
+          </div>
+          <div className="evm-strip-group">
+            <span className="evm-kv" title={evmStatus.addresses.policyGuard}>
+              GUARD <strong>{shortAddr(evmStatus.addresses.policyGuard)}</strong>
+            </span>
+            <span className="evm-kv" title={evmStatus.addresses.conditionalEscrow}>
+              ESCROW <strong>{shortAddr(evmStatus.addresses.conditionalEscrow)}</strong>
+            </span>
+            <span className="evm-kv" title={evmStatus.addresses.agentRegistry}>
+              REG <strong>{shortAddr(evmStatus.addresses.agentRegistry)}</strong>
+            </span>
+            {lastSseEvent && (
+              <span className="badge badge-cyan" title={lastSseEvent.summary}>
+                {lastSseEvent.topic}
+              </span>
+            )}
+          </div>
+        </section>
+      )}
 
       {metrics && (
         <section className="metric-ribbon" aria-label="Live telemetry metrics">
@@ -322,6 +508,7 @@ export default function App() {
               busy={busy}
               onRunWorkflow={handleRunWorkflow}
               onCreateWorkflow={handleCreateWorkflow}
+              onAiArchitect={handleAiArchitect}
             />
           )}
           {tab === "firewall" && (
@@ -335,7 +522,14 @@ export default function App() {
               onDecideApproval={handleDecideApproval}
             />
           )}
-          {tab === "escrow" && <EscrowTab escrows={snapshot.escrows} />}
+          {tab === "escrow" && (
+            <EscrowTab
+              escrows={snapshot.escrows}
+              agents={snapshot.agents}
+              busy={busy}
+              onX402Handshake={handleX402Handshake}
+            />
+          )}
           {tab === "replay" && (
             <ReplayLabTab
               runs={snapshot.runs}

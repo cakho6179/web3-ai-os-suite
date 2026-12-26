@@ -8,10 +8,12 @@ import {
   signEip712Artifact,
   type AgentCard8004,
   type ComputedSplitPayout,
+  type EvmExecutionReceipt,
   type PolicyRule7579,
   type X402EscrowRecord,
   type X402PaymentHeader,
 } from "@hackathon/web3-core";
+import type { AegisEvmBridge } from "./evmBridge.js";
 import type {
   ComposableWorkflow,
   DagNode,
@@ -87,6 +89,7 @@ export interface RunExecutionResult {
   updatedAgents: AgentCard8004[];
   newApproval?: EscalationApproval;
   updatedSpentTodayUsdc: number;
+  evmReceipts: EvmExecutionReceipt[];
 }
 
 export async function executeWorkflowRun(params: {
@@ -96,6 +99,7 @@ export async function executeWorkflowRun(params: {
   mode: WorkflowRunMode;
   verifierType?: VerifierType;
   runId?: string;
+  evmBridge?: AegisEvmBridge;
 }): Promise<RunExecutionResult> {
   const startedAt = new Date().toISOString();
   const runStartMs = performance.now();
@@ -134,6 +138,7 @@ export async function executeWorkflowRun(params: {
   );
   const steps: TraceStep[] = [];
   const reputationDeltas: ReputationDelta[] = [];
+  const evmReceipts: EvmExecutionReceipt[] = [];
 
   let status: WorkflowRunRecord["status"] = "VERIFIED_RELEASED";
   let failureReason: string | undefined;
@@ -223,6 +228,17 @@ export async function executeWorkflowRun(params: {
     if (evalResult.decision === "BLOCK" || !nodePreflight.passed) {
       status = "BLOCKED_FIREWALL";
       halted = true;
+      if (params.evmBridge) {
+        const revertReceipt = await params.evmBridge.validatePolicyOnEvm({
+          sessionKey: params.policy.sessionKey,
+          target,
+          selector,
+          amountUsdc,
+          slippageBps,
+          currentDrawdownBps,
+        });
+        evmReceipts.push(revertReceipt);
+      }
       lossPreventedUsdc = isInjectionNode ? 25_000 : Math.max(amountUsdc, params.workflow.budgetUsdc);
       failureReason = isInjectionNode
         ? "Prompt-injection blocked: unauthorized approve(attacker, MAX_UINT256) [0x095ea7b3] rejected by ERC-7579 Policy Firewall + Pre-Flight Simulator."
@@ -351,6 +367,18 @@ export async function executeWorkflowRun(params: {
       continue;
     }
 
+    if (params.evmBridge) {
+      const validateReceipt = await params.evmBridge.validatePolicyOnEvm({
+        sessionKey: params.policy.sessionKey,
+        target,
+        selector,
+        amountUsdc,
+        slippageBps,
+        currentDrawdownBps,
+      });
+      evmReceipts.push(validateReceipt);
+    }
+
     spentAddedUsdc += amountUsdc;
     steps.push({
       stepIndex: i,
@@ -416,6 +444,76 @@ export async function executeWorkflowRun(params: {
     failureReason: failureReason ?? null,
     splits: splits.map((s) => ({ agentId: s.agentId, amountMicroUsdc: s.amountMicroUsdc })),
   });
+
+  // Settle or refund escrow + record ERC-8004 reputation feedback on real EthereumJS Cancun EVM
+  if (params.evmBridge) {
+    if (status === "VERIFIED_RELEASED") {
+      const openReceipt = await params.evmBridge.openEscrowOnEvm({
+        escrowId,
+        workflowId: params.workflow.id,
+        deliverableSpecHash,
+        amountMicroUsdc: params.workflow.budgetMicroUsdc,
+      });
+      evmReceipts.push(openReceipt);
+
+      const releaseReceipt = await params.evmBridge.releaseEscrowWithSplitOnEvm({
+        escrowId,
+        proofHash,
+        splits: splits.map((s) => ({ recipient: s.recipient, bps: s.bps })),
+      });
+      evmReceipts.push(releaseReceipt);
+
+      for (const split of splits) {
+        const agent = agentMap.get(split.agentId);
+        if (agent) {
+          const fbReceipt = await params.evmBridge.recordFeedbackOnEvm({
+            agentId: agent.id,
+            fallbackOnChainId: agent.onChainId,
+            receiptTag: `${escrowId}:${agent.id}:release`,
+            scoreDelta: 12,
+            success: true,
+          });
+          evmReceipts.push(fbReceipt);
+        }
+      }
+    } else if (status === "REFUNDED") {
+      const openReceipt = await params.evmBridge.openEscrowOnEvm({
+        escrowId,
+        workflowId: params.workflow.id,
+        deliverableSpecHash,
+        amountMicroUsdc: params.workflow.budgetMicroUsdc,
+      });
+      evmReceipts.push(openReceipt);
+
+      const refundReceipt = await params.evmBridge.refundEscrowOnEvm({
+        escrowId,
+        failureReason: failureReason ?? "Verifier rejected deliverable",
+      });
+      evmReceipts.push(refundReceipt);
+
+      for (const delta of reputationDeltas) {
+        const agent = agentMap.get(delta.agentId);
+        if (agent) {
+          const fbReceipt = await params.evmBridge.recordFeedbackOnEvm({
+            agentId: agent.id,
+            fallbackOnChainId: agent.onChainId,
+            receiptTag: `${escrowId}:${agent.id}:slash`,
+            scoreDelta: delta.delta,
+            success: false,
+          });
+          evmReceipts.push(fbReceipt);
+        }
+      }
+    } else if (status === "ESCALATED_APPROVAL") {
+      const openReceipt = await params.evmBridge.openEscrowOnEvm({
+        escrowId,
+        workflowId: params.workflow.id,
+        deliverableSpecHash,
+        amountMicroUsdc: params.workflow.budgetMicroUsdc,
+      });
+      evmReceipts.push(openReceipt);
+    }
+  }
 
   const escrowReceipt = await signEip712Artifact({
     accountKey: "verifier",
@@ -526,6 +624,7 @@ export async function executeWorkflowRun(params: {
     preflight: preflightFallback,
     splits,
     reputationDeltas,
+    evmReceipts: evmReceipts.length > 0 ? evmReceipts : undefined,
     summary,
     totalLatencyMs,
     startedAt,
@@ -541,5 +640,6 @@ export async function executeWorkflowRun(params: {
       status === "VERIFIED_RELEASED"
         ? Number((params.policy.spentTodayUsdc + spentAddedUsdc).toFixed(6))
         : params.policy.spentTodayUsdc,
+    evmReceipts,
   };
 }

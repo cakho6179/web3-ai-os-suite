@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { Lock, ReceiptText } from "lucide-react";
-import type { X402EscrowRecord } from "@hackathon/web3-core";
+import { ArrowRight, Lock, ReceiptText, Zap } from "lucide-react";
+import type { AgentCard8004, X402EscrowRecord } from "@hackathon/web3-core";
+import type { ClientX402HandshakeResult } from "../client/api.js";
 import {
   decisionBadgeClass,
   decodeX402HeaderClient,
@@ -13,17 +14,31 @@ import {
 
 interface EscrowTabProps {
   escrows: X402EscrowRecord[];
+  agents: AgentCard8004[];
+  busy: boolean;
+  onX402Handshake: (agentId: string) => Promise<ClientX402HandshakeResult | null>;
 }
 
 const SPLIT_COLORS = ["#00d4ff", "#10b981", "#f5a623", "#60a5fa"];
 
-export function EscrowTab({ escrows }: EscrowTabProps) {
+export function EscrowTab({ escrows, agents, busy, onX402Handshake }: EscrowTabProps) {
   const [selectedId, setSelectedId] = useState<string>(escrows[0]?.escrowId ?? "");
+  const [handshakeAgentId, setHandshakeAgentId] = useState<string>(agents[0]?.id ?? "agent-alpha");
+  const [handshake, setHandshake] = useState<ClientX402HandshakeResult | null>(null);
+
   const selected = escrows.find((e) => e.escrowId === selectedId) ?? escrows[0];
   const decodedHeader = selected ? decodeX402HeaderClient(selected.headerEncoded) : null;
   const allocatedMicro = selected
     ? selected.splits.reduce((acc, s) => acc + s.amountMicroUsdc, 0)
     : 0;
+
+  const handleHandshake = async () => {
+    const res = await onX402Handshake(handshakeAgentId);
+    if (res) {
+      setHandshake(res);
+      setSelectedId(res.escrow.escrowId);
+    }
+  };
 
   return (
     <div className="panel-grid">
@@ -38,6 +53,92 @@ export function EscrowTab({ escrows }: EscrowTabProps) {
             </p>
           </div>
           <span className="badge badge-cyan">{escrows.length} orders</span>
+        </div>
+
+        <div className="handshake-panel">
+          <div className="row between">
+            <div>
+              <div className="mono" style={{ fontSize: "0.74rem", fontWeight: 700, color: "var(--amber)" }}>
+                LIVE HTTP 402 <ArrowRight size={11} style={{ verticalAlign: "middle" }} /> 200 HANDSHAKE
+              </div>
+              <div className="muted" style={{ fontSize: "0.72rem", marginTop: 2 }}>
+                Requests GET /api/x402/resource/:agentId (402 + X-PAYMENT-REQUIRED), signs X-PAYMENT, then settles on X402ConditionalEscrow.
+              </div>
+            </div>
+            <div className="row">
+              <select
+                className="select"
+                style={{ width: "auto", minWidth: 190 }}
+                value={handshakeAgentId}
+                onChange={(e) => setHandshakeAgentId(e.target.value)}
+              >
+                {agents.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.name} ({formatMicroUsdc(a.rateMicroUsdc)})
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                className="btn btn-amber"
+                disabled={busy || agents.length === 0}
+                onClick={handleHandshake}
+              >
+                <Zap size={13} /> Test Live HTTP 402 → 200 Handshake
+              </button>
+            </div>
+          </div>
+
+          {handshake && (
+            <div className="handshake-grid">
+              <div className="handshake-step step-402 stack" style={{ gap: 6 }}>
+                <div className="row between">
+                  <span className="badge badge-amber">HTTP {handshake.challengeStatus} Payment Required</span>
+                  <span className="mono muted" style={{ fontSize: "0.66rem" }}>
+                    {formatMicroUsdc(handshake.invoice.amountMicroUsdc)}
+                  </span>
+                </div>
+                <div className="mono muted" style={{ fontSize: "0.65rem" }}>
+                  escrowId: <strong style={{ color: "var(--ink)" }}>{handshake.invoice.escrowId}</strong> ·{" "}
+                  contract {shortAddr(handshake.invoice.escrowContract)}
+                </div>
+                <div className="field">
+                  <label>X-PAYMENT-REQUIRED Header</label>
+                  <pre className="code-box code-wrap" style={{ maxHeight: 74, fontSize: "0.65rem" }}>
+                    {handshake.challengeHeader}
+                  </pre>
+                </div>
+              </div>
+
+              <div className="handshake-step step-200 stack" style={{ gap: 6 }}>
+                <div className="row between">
+                  <span className="badge badge-emerald">HTTP {handshake.settlementStatus} OK · Settled</span>
+                  <span className="mono muted" style={{ fontSize: "0.66rem" }}>
+                    {handshake.evmReceipts.length} EVM tx(s)
+                  </span>
+                </div>
+                <div className="field">
+                  <label>X-PAYMENT-RESPONSE Header</label>
+                  <pre className="code-box code-wrap" style={{ maxHeight: 62, fontSize: "0.65rem" }}>
+                    {handshake.settlementHeader}
+                  </pre>
+                </div>
+                <div className="evm-receipt-list">
+                  {handshake.evmReceipts.map((r, i) => (
+                    <div key={`${r.txHash}-${i}`} className="evm-receipt-item" style={{ padding: "5px 8px" }}>
+                      <div className="row between">
+                        <span>{r.contractName}.{r.functionName}</span>
+                        <span style={{ color: "var(--emerald)" }}>{r.status}</span>
+                      </div>
+                      <div className="muted" style={{ fontSize: "0.63rem" }}>
+                        tx {shortHex(r.txHash)} · blk #{r.blockNumber} · gas {Number(r.gasUsed).toLocaleString()}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
         </div>
 
         <div className="table-wrap">
