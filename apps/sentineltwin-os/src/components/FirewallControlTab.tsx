@@ -1,8 +1,9 @@
 import { Shield, ShieldCheck, Zap } from "lucide-react";
-import { formatUsd } from "../shared/format.js";
+import { formatUsd, shortAddr } from "../shared/format.js";
 import type {
   EnforcementMode,
   FirewallTelemetrySnapshot,
+  SentinelEvmStatus,
   SynthesizedInvariant,
 } from "../shared/types.js";
 
@@ -10,6 +11,7 @@ interface FirewallControlTabProps {
   invariants: SynthesizedInvariant[];
   telemetryHistory: FirewallTelemetrySnapshot[];
   totalTvlUsd: number;
+  evmStatus?: SentinelEvmStatus | null;
   busy: boolean;
   onPatchInvariant: (
     id: string,
@@ -24,6 +26,7 @@ export function FirewallControlTab({
   invariants,
   telemetryHistory,
   totalTvlUsd,
+  evmStatus,
   busy,
   onPatchInvariant,
   onReAttack,
@@ -204,10 +207,42 @@ export function FirewallControlTab({
               </div>
             </div>
           </div>
-          <div className="panel-raised mono" style={{ fontSize: 11, color: "var(--muted)" }}>
-            Hook Contract: InvariantCircuitBreakerHook
-            <br />
-            Modes: 0=SHADOW · 1=RATE_LIMIT · 2=HARD_REVERT
+          <div className="panel-raised mono" style={{ fontSize: 11, color: "var(--muted)", lineHeight: 1.7 }}>
+            <div>
+              Hook Contract: <strong style={{ color: "var(--ink)" }}>InvariantCircuitBreakerHook</strong>
+            </div>
+            {evmStatus ? (
+              <>
+                <div>
+                  Address: <strong style={{ color: "var(--steel)" }} title={evmStatus.hookAddress}>{shortAddr(evmStatus.hookAddress)}</strong>
+                  {" · "}Blk #{evmStatus.blockNumber}
+                </div>
+                <div>
+                  On-Chain Mode:{" "}
+                  <strong
+                    style={{
+                      color:
+                        evmStatus.config.enforcementModeLabel === "HARD_REVERT"
+                          ? "var(--emerald)"
+                          : evmStatus.config.enforcementModeLabel === "RATE_LIMIT"
+                          ? "var(--amber)"
+                          : "var(--steel)",
+                    }}
+                  >
+                    {evmStatus.config.enforcementModeLabel}
+                  </strong>
+                  {" · "}Paused:{" "}
+                  <strong style={{ color: evmStatus.config.paused ? "var(--red)" : "var(--emerald)" }}>
+                    {evmStatus.config.paused ? "TRUE" : "FALSE"}
+                  </strong>
+                </div>
+                <div>
+                  Bounds: outflow {evmStatus.config.maxBlockOutflowBps}bps · oracle {evmStatus.config.maxOracleDeviationBps}bps · minCR {evmStatus.config.minCollateralRatioBps}bps
+                </div>
+              </>
+            ) : (
+              <div>Modes: 0=SHADOW · 1=RATE_LIMIT · 2=HARD_REVERT</div>
+            )}
           </div>
         </div>
       </div>

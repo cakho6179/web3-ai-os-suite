@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Check, Copy, Cpu, Flame, ShieldAlert, ShieldCheck, Zap } from "lucide-react";
-import { formatUsd } from "../shared/format.js";
+import { formatUsd, shortHex } from "../shared/format.js";
 import type {
   ExploitFinding,
   RedTeamAgentId,
@@ -92,6 +92,8 @@ export function RedTeamSwarmTab({
               Drained: <strong style={{ color: latestRun.totalDrainedUsd > 0 ? "var(--red)" : "var(--emerald)" }}>{formatUsd(latestRun.totalDrainedUsd, true)}</strong>
               {"  "}|{"  "}Mitigated: <strong style={{ color: "var(--emerald)" }}>{formatUsd(latestRun.totalMitigatedUsd, true)}</strong>
               {"  "}|{"  "}Blocked: <strong>{latestRun.blockedCount}/{latestRun.agentIds.length}</strong>
+              {"  "}|{"  "}EVM Gas: <strong>{latestRun.evmTotalGasUsed ? Number(latestRun.evmTotalGasUsed).toLocaleString() : "—"}</strong>
+              {"  "}|{"  "}EVM Reverts: <strong style={{ color: (latestRun.evmRevertCount ?? 0) > 0 ? "var(--emerald)" : "var(--muted)" }}>{latestRun.evmRevertCount ?? 0}</strong>
               {"  "}|{"  "}Duration: {latestRun.durationMs}ms
             </span>
           </div>
@@ -206,18 +208,57 @@ export function RedTeamSwarmTab({
                 </div>
 
                 {/* Revert banner when blocked */}
-                {activeFinding.revertError && (
+                {(activeFinding.revertError || activeFinding.evmReceipt) && (
                   <div
                     className="panel-raised mono"
                     style={{
                       fontSize: 11.5,
-                      borderColor: "rgba(16,185,129,0.6)",
-                      background: "rgba(16,185,129,0.08)",
-                      color: "var(--emerald)",
+                      borderColor:
+                        activeFinding.evmReceipt?.status === "REVERTED" || activeFinding.revertError
+                          ? "rgba(16,185,129,0.6)"
+                          : "var(--border-strong)",
+                      background:
+                        activeFinding.evmReceipt?.status === "REVERTED" || activeFinding.revertError
+                          ? "rgba(16,185,129,0.08)"
+                          : "#0c1016",
+                      color:
+                        activeFinding.evmReceipt?.status === "REVERTED" || activeFinding.revertError
+                          ? "var(--emerald)"
+                          : "var(--ink)",
+                      display: "flex",
+                      justifyContent: "space-between",
+                      flexWrap: "wrap",
+                      gap: 8,
                     }}
                   >
-                    ✔ BLOCKED AT STEP #{activeFinding.violatedStep} · Solidity Revert:{" "}
-                    <strong>{activeFinding.revertError}</strong> · $0 Stolen
+                    <span>
+                      {activeFinding.evmReceipt?.status === "REVERTED" ? (
+                        <>
+                          ✔ EVM REVERT:{" "}
+                          <strong>{activeFinding.evmReceipt.decodedError ?? "InvariantViolated"}</strong>
+                          {activeFinding.evmReceipt.decodedErrorArgs?.[0]
+                            ? `(${shortHex(activeFinding.evmReceipt.decodedErrorArgs[0])})`
+                            : ""}
+                        </>
+                      ) : activeFinding.revertError ? (
+                        <>
+                          ✔ BLOCKED AT STEP #{activeFinding.violatedStep} · Solidity Revert:{" "}
+                          <strong>{activeFinding.revertError}</strong>
+                        </>
+                      ) : (
+                        <>
+                          EVM Receipt: <strong>{activeFinding.evmReceipt?.status}</strong> ·{" "}
+                          {activeFinding.evmReceipt?.events.map((e) => e.eventName).join(", ") || "no events"}
+                        </>
+                      )}
+                    </span>
+                    {activeFinding.evmReceipt && (
+                      <span style={{ color: "var(--steel)" }}>
+                        tx {shortHex(activeFinding.evmReceipt.txHash)} ·{" "}
+                        {Number(activeFinding.evmReceipt.gasUsed).toLocaleString()} gas · blk #
+                        {activeFinding.evmReceipt.blockNumber}
+                      </span>
+                    )}
                   </div>
                 )}
 
@@ -331,8 +372,15 @@ export function RedTeamSwarmTab({
                     </span>
                   </div>
                   <div style={{ fontSize: 12, fontWeight: 600, marginTop: 3 }}>{f.title}</div>
-                  <div className="mono" style={{ fontSize: 10, color: "var(--muted)", marginTop: 2 }}>
-                    {f.runId} · {f.outcome}
+                  <div className="mono" style={{ fontSize: 10, color: "var(--muted)", marginTop: 2, display: "flex", justifyContent: "space-between", gap: 6 }}>
+                    <span>{f.runId} · {f.outcome}</span>
+                    {f.evmReceipt && (
+                      <span style={{ color: f.evmReceipt.status === "REVERTED" ? "var(--emerald)" : "var(--steel)" }}>
+                        {f.evmReceipt.status === "REVERTED"
+                          ? `REV: ${f.evmReceipt.decodedError ?? "Revert"}`
+                          : `${Number(f.evmReceipt.gasUsed).toLocaleString()}g`}
+                      </span>
+                    )}
                   </div>
                 </button>
               );

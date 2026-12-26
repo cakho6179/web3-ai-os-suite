@@ -682,3 +682,124 @@ pre,
   border-color: var(--emerald);
   color: #6ee7b7;
 }
+
+/* Embedded EVM Status Strip & SSE Pulse */
+.evm-strip {
+  max-width: 1480px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 8px 24px 0;
+}
+
+.evm-strip-inner {
+  background: rgba(16, 20, 26, 0.92);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--emerald);
+  padding: 7px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.evm-strip-inner.paused {
+  border-left-color: var(--red);
+  background: rgba(255, 59, 48, 0.06);
+}
+
+.evm-metrics {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  color: var(--muted);
+}
+
+.evm-metrics strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.sse-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border: 1px solid var(--border-strong);
+  background: #0b0e12;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.sse-pill.live {
+  border-color: rgba(16, 185, 129, 0.6);
+  color: var(--emerald);
+}
+
+.sse-pill.offline {
+  border-color: rgba(245, 158, 11, 0.55);
+  color: var(--amber);
+}
+
+.sse-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--emerald);
+  box-shadow: 0 0 8px var(--emerald);
+  animation: pulse-sse 1.8s ease-in-out infinite;
+}
+
+.sse-dot.offline {
+  background: var(--amber);
+  box-shadow: none;
+  animation: none;
+}
+
+@keyframes pulse-sse {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.4;
+    transform: scale(0.85);
+  }
+}
+
+.analyzer-textarea {
+  width: 100%;
+  min-height: 210px;
+  background: #090b0f;
+  border: 1px solid var(--border-strong);
+  color: #e2e8f0;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.5;
+  padding: 10px 12px;
+  resize: vertical;
+  outline: none;
+}
+
+.analyzer-textarea:focus {
+  border-color: var(--steel);
+}
+
+.analyzer-input {
+  background: #090b0f;
+  border: 1px solid var(--border-strong);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  padding: 7px 10px;
+  outline: none;
+}
+
+.analyzer-input:focus {
+  border-color: var(--steel);
+}

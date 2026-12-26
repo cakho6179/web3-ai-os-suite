@@ -1,9 +1,13 @@
 import type { AuditEntry, AuditVerificationResult } from "@hackathon/core";
 import type {
   AddressHex,
+  BytecodeInspectionReport,
   CompiledContractArtifact,
   CompiledInvariantRule,
   Eip712SignatureEnvelope,
+  EvmExecutionReceipt,
+  EvmStatusSnapshot,
+  LiveRpcSnapshot,
 } from "@hackathon/web3-core";
 
 export type ShockType =
@@ -154,6 +158,7 @@ export interface ExploitFinding {
   callTrace: EvmCallStep[];
   foundryPoc: string;
   discoveredAt: string;
+  evmReceipt?: EvmExecutionReceipt;
 }
 
 export interface RedTeamAttackRun {
@@ -172,6 +177,8 @@ export interface RedTeamAttackRun {
   verdict: "BREACHED" | "THROTTLED" | "IMMUNIZED";
   findingIds: string[];
   durationMs: number;
+  evmRevertCount?: number;
+  evmTotalGasUsed?: string;
 }
 
 export type InvariantKind =
@@ -210,6 +217,7 @@ export interface SynthesizedInvariant extends CompiledInvariantRule {
   updatedAt: string;
   blockedCount: number;
   totalProtectedUsd: number;
+  evmReceipts?: EvmExecutionReceipt[];
 }
 
 export type UpgradeRiskProfile = "unsafe" | "safe";
@@ -278,6 +286,8 @@ export interface EmergencyPlaybook {
   safeBatchTxHash: `0x${string}` | null;
   safeBatchCalls: SafeCallStep[];
   rescueSimulationSummary: string | null;
+  evmReceipt?: EvmExecutionReceipt;
+  onChainPaused?: boolean;
 }
 
 export interface FirewallTelemetrySnapshot {
@@ -324,3 +334,55 @@ export interface ContractsApiPayload {
   compilerVersion: string;
   contracts: CompiledContractArtifact[];
 }
+
+export interface HookOnChainConfig {
+  maxBlockOutflowBps: number;
+  maxOracleDeviationBps: number;
+  minCollateralRatioBps: number;
+  enforcementMode: number;
+  enforcementModeLabel: EnforcementMode;
+  paused: boolean;
+}
+
+export interface SentinelEvmStatus extends EvmStatusSnapshot {
+  guardianAddress: AddressHex;
+  hookAddress: AddressHex;
+  policyGuardAddress: AddressHex;
+  config: HookOnChainConfig;
+}
+
+export interface SolidityVulnerabilityFinding {
+  id: string;
+  title: string;
+  severity: "low" | "medium" | "high" | "critical";
+  source: "source" | "bytecode" | "source+bytecode";
+  line?: number;
+  detail: string;
+  recommendation: string;
+}
+
+export interface SolidityAnalysisReport {
+  contractName: string;
+  compilerVersion: string;
+  compileErrors: string[];
+  warnings: string[];
+  bytecodeSizeBytes: number;
+  selectors: Record<string, string>;
+  findings: SolidityVulnerabilityFinding[];
+  recommendedInvariants: string[];
+  riskScore: number;
+  aiSummary: string;
+  aiMode: "live" | "deterministic-fallback";
+}
+
+export interface CrossOsVerifyTxResult {
+  safe: boolean;
+  blocked: boolean;
+  originOs: string;
+  target?: string;
+  reason: string;
+  hookAddress: AddressHex;
+  evmReceipt: EvmExecutionReceipt;
+}
+
+export type { BytecodeInspectionReport, EvmExecutionReceipt, LiveRpcSnapshot };

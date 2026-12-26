@@ -1,8 +1,8 @@
 import { join } from "node:path";
 import { Hono } from "hono";
-import { cors } from "hono/cors";
 import { z } from "zod";
 import {
+  AiAdapter,
   AuditChain,
   JsonStore,
   errResponse,
@@ -10,17 +10,38 @@ import {
   type AuditEntry,
   type SystemHealth,
 } from "@hackathon/core";
-import { hashCanonicalPayload } from "@hackathon/web3-core";
+import {
+  fetchLiveNetworkSnapshot,
+  hashCanonicalPayload,
+  type AddressHex,
+  type EvmExecutionReceipt,
+} from "@hackathon/web3-core";
 import { compileContractByName } from "@hackathon/web3-core/contracts";
+import {
+  LiveEventBus,
+  applyProductionMiddleware,
+  buildOpenApiSpec,
+  mountSseEndpoint,
+} from "@hackathon/web3-core/http";
 import { applyShockToTwin } from "../engine/digitalTwin.js";
+import { SentinelEvmBridge } from "../engine/evmBridge.js";
 import {
   synthesizeInvariantFromFinding,
   updateInvariantEnforcementMode,
 } from "../engine/invariantCompiler.js";
-import { executeRedTeamSwarm } from "../engine/redTeamSwarm.js";
+import {
+  buildEvmGuardParamsForFinding,
+  executeRedTeamSwarm,
+} from "../engine/redTeamSwarm.js";
+import {
+  analyzeCustomSolidity,
+  inspectAddressBytecode,
+} from "../engine/solidityAnalyzer.js";
 import { buildEmergencySafeBatch, evaluateUpgradeProposal } from "../engine/upgradeGate.js";
 import type {
   ContractsApiPayload,
+  CrossOsVerifyTxResult,
+  EnforcementMode,
   PersistedSentinelState,
   RedTeamAgentId,
   SentinelTwinState,
@@ -65,8 +86,29 @@ const PatchInvariantSchema = z.object({
   active: z.boolean().optional(),
 });
 
+const AnalyzeSoliditySchema = z.object({
+  contractName: z.string().min(1).max(80).default("CustomContract"),
+  source: z.string().min(1).max(120_000),
+});
+
+const AnalyzeAddressSchema = z.object({
+  address: z.string().regex(/^0x[0-9a-fA-F]{40}$/, "Valid 20-byte 0x EVM address required"),
+  rpcUrl: z.string().url().optional(),
+});
+
+const CrossOsVerifyTxSchema = z.object({
+  originOs: z.string().min(1).max(80),
+  target: z.string().max(120).optional(),
+  tvlUsd: z.number().finite().positive(),
+  outflowUsd: z.number().finite().min(0),
+  oracleDeviationBps: z.number().finite().min(0).max(65535).optional(),
+  postCollateralRatioBps: z.number().finite().min(0).max(65535).optional(),
+});
+
 export interface CreateAppOptions {
   dataDir?: string;
+  apiKey?: string;
+  evmBridge?: SentinelEvmBridge;
 }
 
 function resolveStorePaths(dataDir?: string): { statePath: string; auditPath: string } {
@@ -89,6 +131,13 @@ function hasFullHardRevertCoverage(state: PersistedSentinelState): boolean {
   return Boolean(latestRun && latestRun.verdict === "IMMUNIZED");
 }
 
+function pickHighestActiveMode(state: PersistedSentinelState): EnforcementMode {
+  const active = state.invariants.filter((inv) => inv.active);
+  if (active.some((inv) => inv.enforcementMode === "HARD_REVERT")) return "HARD_REVERT";
+  if (active.some((inv) => inv.enforcementMode === "RATE_LIMIT")) return "RATE_LIMIT";
+  return "SHADOW";
+}
+
 function getCompiledSentinelContracts(): ContractsApiPayload {
   const hook = compileContractByName("InvariantCircuitBreakerHook");
   const guard = compileContractByName("ERC7579PolicyGuard");
@@ -101,13 +150,22 @@ function getCompiledSentinelContracts(): ContractsApiPayload {
 export function createApp(options?: CreateAppOptions) {
   const startedAt = Date.now();
   const { statePath, auditPath } = resolveStorePaths(options?.dataDir);
+  const aiAdapter = new AiAdapter();
+  const evmBridge = options?.evmBridge ?? new SentinelEvmBridge();
+  const eventBus = new LiveEventBus("sentineltwin-os");
 
   const stateStore = new JsonStore<PersistedSentinelState>(statePath, createSeedState());
   const auditStore = new JsonStore<AuditEntry[]>(auditPath, createSeedAuditEntries());
   const auditChain = new AuditChain("sentineltwin-os", auditStore.getState());
 
   const app = new Hono();
-  app.use("*", cors({ origin: "*" }));
+  applyProductionMiddleware(app, {
+    serviceName: "sentineltwin-os",
+    version: "2.0.0",
+    apiKey: options?.apiKey,
+  });
+
+  mountSseEndpoint(app, "/api/events", eventBus);
 
   const recordAudit = (input: Parameters<AuditChain["append"]>[0]) => {
     const entry = auditChain.append(input);
@@ -123,21 +181,79 @@ export function createApp(options?: CreateAppOptions) {
     };
   };
 
-  app.get("/api/health", (c) => {
+  app.get("/api/openapi.json", (c) => {
+    const port = process.env.PORT ? Number(process.env.PORT) : 4105;
+    const spec = buildOpenApiSpec({
+      title: "SentinelTwin OS API",
+      version: "2.0.0",
+      description:
+        "Closed-Loop Smart Contract Digital Twin, Embedded EthereumJS Cancun EVM, AI Red-Team Swarm, Live Solidity Compiler/Auditor, and Runtime Circuit-Breaker Firewall API.",
+      serverUrl: `http://127.0.0.1:${port}`,
+      endpoints: [
+        { path: "/api/health", method: "get", summary: "Service health, audit integrity, and EVM status", tags: ["system"] },
+        { path: "/api/state", method: "get", summary: "Full hydrated Digital Twin and firewall state", tags: ["twin"] },
+        { path: "/api/contracts", method: "get", summary: "Compiled core Solidity contract artifacts", tags: ["contracts"] },
+        { path: "/api/evm/status", method: "get", summary: "Live embedded EthereumJS Cancun EVM snapshot & on-chain config()", tags: ["evm"] },
+        { path: "/api/network/live", method: "get", summary: "Live external RPC telemetry (with local fallback)", tags: ["network"] },
+        { path: "/api/events", method: "get", summary: "Server-Sent Events live telemetry stream", tags: ["events"] },
+        { path: "/api/twin/shock", method: "post", summary: "Inject upstream contagion shock into Digital Twin", tags: ["twin"] },
+        { path: "/api/redteam/run", method: "post", summary: "Execute AI Red-Team Swarm with real EVM checkAndGuard receipts", tags: ["redteam"] },
+        { path: "/api/invariants/synthesize", method: "post", summary: "Synthesize & deploy invariant on embedded EVM", tags: ["invariants"] },
+        { path: "/api/invariants/{id}", method: "patch", summary: "Toggle invariant mode/status and sync on-chain config", tags: ["invariants"] },
+        { path: "/api/upgrades/{id}/evaluate", method: "post", summary: "Evaluate governance upgrade & issue EIP-712 certificate", tags: ["upgrades"] },
+        { path: "/api/playbooks/{id}/execute", method: "post", summary: "Execute emergencyPause on EVM & emit Safe batch calldata", tags: ["playbooks"] },
+        { path: "/api/analyze/solidity", method: "post", summary: "Compile custom Solidity with solc & audit source/bytecode", tags: ["analyzer"] },
+        { path: "/api/analyze/address", method: "post", summary: "Inspect live 0x contract bytecode via eth_getCode", tags: ["analyzer"] },
+        { path: "/api/cross-os/verify-tx", method: "post", summary: "Cross-OS pre-execution guard check via InvariantCircuitBreakerHook", tags: ["cross-os"] },
+        { path: "/api/audit", method: "get", summary: "Retrieve SHA-256 hash-chained audit ledger entries", tags: ["audit"] },
+        { path: "/api/audit/export", method: "get", summary: "Export verified audit ledger bundle JSON", tags: ["audit"] },
+      ],
+    });
+    return c.json(spec);
+  });
+
+  app.get("/api/health", async (c) => {
     const verification = auditChain.verifyIntegrity();
     const contracts = getCompiledSentinelContracts();
-    const health: SystemHealth & { contractsCompiled: number } = {
+    const evmStatus = await evmBridge.getEvmStatusSnapshot().catch(() => null);
+    const health: SystemHealth & {
+      contractsCompiled: number;
+      evmBlockNumber?: number;
+      evmHookAddress?: string;
+      evmPaused?: boolean;
+    } = {
       service: "sentineltwin-os",
-      version: "1.0.0",
+      version: "2.0.0",
       status: verification.valid ? "healthy" : "degraded",
       uptimeSeconds: Math.floor((Date.now() - startedAt) / 1000),
-      aiMode: "deterministic-fallback",
+      aiMode: aiAdapter.getMode(),
       auditEntries: verification.count,
       auditIntegrity: verification.valid,
       contractsCompiled: contracts.contracts.length,
+      evmBlockNumber: evmStatus?.blockNumber,
+      evmHookAddress: evmStatus?.hookAddress,
+      evmPaused: evmStatus?.config.paused,
       timestamp: new Date().toISOString(),
     };
     return c.json(okResponse(health));
+  });
+
+  app.get("/api/evm/status", async (c) => {
+    try {
+      const snapshot = await evmBridge.getEvmStatusSnapshot();
+      return c.json(okResponse(snapshot));
+    } catch (err) {
+      return c.json(
+        errResponse(err instanceof Error ? err.message : "Failed to query embedded EVM"),
+        500
+      );
+    }
+  });
+
+  app.get("/api/network/live", async (c) => {
+    const rpcUrl = c.req.query("rpcUrl") || undefined;
+    const snapshot = await fetchLiveNetworkSnapshot(rpcUrl);
+    return c.json(okResponse(snapshot));
   });
 
   app.get("/api/state", (c) => {
@@ -188,6 +304,22 @@ export function createApp(options?: CreateAppOptions) {
       },
     });
 
+    eventBus.emit({
+      topic: "twin.shock",
+      severity:
+        shock === "none" || updatedTwin.status === "IMMUNIZED"
+          ? "info"
+          : updatedTwin.status === "BREACHED"
+          ? "critical"
+          : "warn",
+      summary: `Shock "${shock}" -> ${updatedTwin.status} (health ${updatedTwin.overallHealthScore}/100)`,
+      payload: {
+        shock,
+        status: updatedTwin.status,
+        totalTvlAtRiskUsd: updatedTwin.totalTvlAtRiskUsd,
+      },
+    });
+
     return c.json(okResponse({ twin: updatedTwin, state: hydrateState() }));
   });
 
@@ -202,19 +334,74 @@ export function createApp(options?: CreateAppOptions) {
     }
 
     const agentIds: RedTeamAgentId[] | undefined = parsed.data?.agentIds;
-    const result = stateStore.update((draft) => {
-      const exec = executeRedTeamSwarm({
-        twin: draft.twin,
-        invariants: draft.invariants,
-        agentIds,
-        runSeq: draft.attackRuns.length + 1,
-        findingStartSeq: draft.findings.length + 1,
-      });
+    const preState = stateStore.getState();
+    const exec = executeRedTeamSwarm({
+      twin: preState.twin,
+      invariants: preState.invariants,
+      agentIds,
+      runSeq: preState.attackRuns.length + 1,
+      findingStartSeq: preState.findings.length + 1,
+    });
 
+    // Execute real checkAndGuard() transactions on embedded EthereumJS Cancun EVM
+    let evmRevertCount = 0;
+    let evmTotalGas = 0n;
+    const evmReceipts: EvmExecutionReceipt[] = [];
+    const currentConfig = await evmBridge.readHookConfig();
+    let syncedMode: EnforcementMode = currentConfig.enforcementModeLabel;
+
+    for (const finding of exec.findings) {
+      const targetMode: EnforcementMode = finding.matchedRuleMode ?? "SHADOW";
+      if (targetMode !== syncedMode) {
+        await evmBridge.syncHookConfigOnEvm({
+          maxBlockOutflowBps: 500,
+          maxOracleDeviationBps: 150,
+          minCollateralRatioBps: 11500,
+          enforcementMode: targetMode,
+        });
+        syncedMode = targetMode;
+      }
+
+      const guardParams = buildEvmGuardParamsForFinding(finding, 84_500_000);
+      const receipt = await evmBridge.checkAndGuardOnEvm(
+        guardParams.tvlUsd,
+        guardParams.outflowUsd,
+        guardParams.oracleDeviationBps,
+        guardParams.postCollateralRatioBps
+      );
+
+      finding.evmReceipt = receipt;
+      evmReceipts.push(receipt);
+      evmTotalGas += BigInt(receipt.gasUsed);
+      if (receipt.status === "REVERTED") {
+        evmRevertCount += 1;
+        if (receipt.decodedError) {
+          const argSuffix = receipt.decodedErrorArgs?.[0]
+            ? `(${receipt.decodedErrorArgs[0]})`
+            : "";
+          finding.revertError = `${receipt.decodedError}${argSuffix}`;
+        }
+      }
+    }
+
+    // Restore global hook mode to reflect the highest active invariant mode
+    const restoredMode = pickHighestActiveMode(preState);
+    if (restoredMode !== syncedMode) {
+      await evmBridge.syncHookConfigOnEvm({
+        maxBlockOutflowBps: 500,
+        maxOracleDeviationBps: 150,
+        minCollateralRatioBps: 11500,
+        enforcementMode: restoredMode,
+      });
+    }
+
+    exec.run.evmRevertCount = evmRevertCount;
+    exec.run.evmTotalGasUsed = evmTotalGas.toString();
+
+    stateStore.update((draft) => {
       draft.attackRuns.unshift(exec.run);
       draft.findings.unshift(...exec.findings);
 
-      // Update per-invariant protection telemetry
       draft.invariants = draft.invariants.map((inv) => {
         const delta = exec.updatedInvariantStats[inv.id];
         if (!delta) return inv;
@@ -225,7 +412,6 @@ export function createApp(options?: CreateAppOptions) {
         };
       });
 
-      // Append telemetry chart snapshot
       draft.telemetryHistory.push({
         runId: exec.run.id,
         label: `${exec.run.id} (${exec.run.verdict})`,
@@ -239,7 +425,6 @@ export function createApp(options?: CreateAppOptions) {
         draft.telemetryHistory = draft.telemetryHistory.slice(-16);
       }
 
-      // Sync digital twin status with latest attack verdict
       const immunized = exec.run.verdict === "IMMUNIZED";
       const hasActiveExploit = exec.run.exploitedCount > 0;
       draft.twin = applyShockToTwin(draft.twin, draft.twin.activeShock, {
@@ -247,37 +432,55 @@ export function createApp(options?: CreateAppOptions) {
         hasActiveExploit,
         nowIso: exec.run.executedAt,
       });
-
-      return exec;
     });
 
     recordAudit({
       actor: "swarm:red-team",
       action: "redteam.attack_executed",
-      target: result.run.id,
+      target: exec.run.id,
       severity:
-        result.run.verdict === "IMMUNIZED"
+        exec.run.verdict === "IMMUNIZED"
           ? "info"
-          : result.run.verdict === "THROTTLED"
+          : exec.run.verdict === "THROTTLED"
           ? "medium"
           : "critical",
-      outcome: result.run.verdict === "IMMUNIZED" ? "blocked" : "recorded",
-      summary: `Red-Team Swarm ${result.run.id} verdict=${result.run.verdict} (drained=$${(result.run.totalDrainedUsd / 1e6).toFixed(2)}M, mitigated=$${(result.run.totalMitigatedUsd / 1e6).toFixed(2)}M, blocked=${result.run.blockedCount}/${result.run.agentIds.length}).`,
+      outcome: exec.run.verdict === "IMMUNIZED" ? "blocked" : "recorded",
+      summary: `Red-Team Swarm ${exec.run.id} verdict=${exec.run.verdict} (drained=$${(exec.run.totalDrainedUsd / 1e6).toFixed(2)}M, mitigated=$${(exec.run.totalMitigatedUsd / 1e6).toFixed(2)}M, blocked=${exec.run.blockedCount}/${exec.run.agentIds.length}, evmReverts=${evmRevertCount}, gas=${evmTotalGas.toString()}).`,
       metadata: {
-        runId: result.run.id,
-        verdict: result.run.verdict,
-        shockContext: result.run.shockContext,
-        totalPotentialDrainUsd: result.run.totalPotentialDrainUsd,
-        totalDrainedUsd: result.run.totalDrainedUsd,
-        totalMitigatedUsd: result.run.totalMitigatedUsd,
-        blockedCount: result.run.blockedCount,
+        runId: exec.run.id,
+        verdict: exec.run.verdict,
+        shockContext: exec.run.shockContext,
+        totalPotentialDrainUsd: exec.run.totalPotentialDrainUsd,
+        totalDrainedUsd: exec.run.totalDrainedUsd,
+        totalMitigatedUsd: exec.run.totalMitigatedUsd,
+        blockedCount: exec.run.blockedCount,
+        evmRevertCount,
+        evmTotalGasUsed: evmTotalGas.toString(),
+      },
+    });
+
+    eventBus.emit({
+      topic: "redteam.run",
+      severity:
+        exec.run.verdict === "IMMUNIZED"
+          ? "info"
+          : exec.run.verdict === "THROTTLED"
+          ? "warn"
+          : "critical",
+      summary: `${exec.run.id}: ${exec.run.verdict} (${evmRevertCount} EVM revert(s), ${evmTotalGas.toString()} gas)`,
+      payload: {
+        runId: exec.run.id,
+        verdict: exec.run.verdict,
+        evmRevertCount,
+        evmTotalGasUsed: evmTotalGas.toString(),
       },
     });
 
     return c.json(
       okResponse({
-        run: result.run,
-        findings: result.findings,
+        run: exec.run,
+        findings: exec.findings,
+        evmReceipts,
         state: hydrateState(),
       })
     );
@@ -300,29 +503,47 @@ export function createApp(options?: CreateAppOptions) {
       return c.json(errResponse(`Finding "${findingId}" not found`), 404);
     }
 
-    const existing = current.invariants.find(
-      (inv) => inv.kind === finding.invariantKind
-    );
+    const existing = current.invariants.find((inv) => inv.kind === finding.invariantKind);
+    const deployedAddresses = await evmBridge.getDeployedAddresses();
 
-    const synthesized = stateStore.update((draft) => {
-      if (existing) {
-        const updated = updateInvariantEnforcementMode(existing, {
+    const candidateRule = existing
+      ? updateInvariantEnforcementMode(existing, {
           enforcementMode: enforcementMode ?? existing.enforcementMode,
           active: true,
+        })
+      : synthesizeInvariantFromFinding({
+          finding,
+          enforcementMode: enforcementMode ?? "HARD_REVERT",
+          seq: current.invariants.length + 1,
         });
-        draft.invariants = draft.invariants.map((item) =>
-          item.id === existing.id ? updated : item
-        );
-        return updated;
-      }
 
-      const rule = synthesizeInvariantFromFinding({
-        finding,
-        enforcementMode: enforcementMode ?? "HARD_REVERT",
-        seq: draft.invariants.length + 1,
-      });
-      draft.invariants.unshift(rule);
-      return rule;
+    const configReceipt = await evmBridge.syncHookConfigOnEvm({
+      maxBlockOutflowBps: 500,
+      maxOracleDeviationBps: 150,
+      minCollateralRatioBps: 11500,
+      enforcementMode: candidateRule.enforcementMode,
+    });
+    const registerReceipt = await evmBridge.registerRuleOnEvm(
+      candidateRule.ruleIdBytes32,
+      candidateRule.expression,
+      candidateRule.thresholdValue
+    );
+    const evmReceipts = [configReceipt, registerReceipt];
+
+    const synthesized = stateStore.update((draft) => {
+      const enriched = {
+        ...candidateRule,
+        hookContractAddress: deployedAddresses.hookAddress,
+        evmReceipts,
+      };
+      if (existing) {
+        draft.invariants = draft.invariants.map((item) =>
+          item.id === existing.id ? enriched : item
+        );
+      } else {
+        draft.invariants.unshift(enriched);
+      }
+      return enriched;
     });
 
     recordAudit({
@@ -331,7 +552,7 @@ export function createApp(options?: CreateAppOptions) {
       target: synthesized.id,
       severity: synthesized.enforcementMode === "HARD_REVERT" ? "low" : "medium",
       outcome: "approved",
-      summary: `Synthesized ${synthesized.id} (${synthesized.expression}) mode=${synthesized.enforcementMode} from ${findingId}. 200-tx benign replay FP=${synthesized.falsePositiveRatePct}%.`,
+      summary: `Synthesized ${synthesized.id} (${synthesized.expression}) mode=${synthesized.enforcementMode} from ${findingId} and synced to EVM hook ${deployedAddresses.hookAddress.slice(0, 10)}…. 200-tx benign replay FP=${synthesized.falsePositiveRatePct}%.`,
       metadata: {
         ruleId: synthesized.id,
         sourceFindingId: findingId,
@@ -339,10 +560,26 @@ export function createApp(options?: CreateAppOptions) {
         benignReplayCount: synthesized.benignReplayCount,
         falsePositiveRatePct: synthesized.falsePositiveRatePct,
         configureSelector: synthesized.configureSelector,
+        configTxHash: configReceipt.txHash,
+        registerTxHash: registerReceipt.txHash,
       },
     });
 
-    return c.json(okResponse({ invariant: synthesized, state: hydrateState() }), existing ? 200 : 201);
+    eventBus.emit({
+      topic: "invariant.synthesized",
+      severity: "info",
+      summary: `Deployed ${synthesized.id} (${synthesized.enforcementMode}) on embedded EVM`,
+      payload: {
+        ruleId: synthesized.id,
+        enforcementMode: synthesized.enforcementMode,
+        txHash: configReceipt.txHash,
+      },
+    });
+
+    return c.json(
+      okResponse({ invariant: synthesized, evmReceipts, state: hydrateState() }),
+      existing ? 200 : 201
+    );
   });
 
   app.patch("/api/invariants/:id", async (c) => {
@@ -356,11 +593,36 @@ export function createApp(options?: CreateAppOptions) {
       );
     }
 
+    const current = stateStore.getState();
+    const target = current.invariants.find((inv) => inv.id === id);
+    if (!target) {
+      return c.json(errResponse(`Invariant "${id}" not found`), 404);
+    }
+
+    const nextCandidate = updateInvariantEnforcementMode(target, parsed.data);
+    const deployedAddresses = await evmBridge.getDeployedAddresses();
+
+    const configReceipt = await evmBridge.syncHookConfigOnEvm({
+      maxBlockOutflowBps: 500,
+      maxOracleDeviationBps: 150,
+      minCollateralRatioBps: 11500,
+      enforcementMode: nextCandidate.active ? nextCandidate.enforcementMode : "SHADOW",
+    });
+    const registerReceipt = await evmBridge.registerRuleOnEvm(
+      nextCandidate.ruleIdBytes32,
+      nextCandidate.expression,
+      nextCandidate.thresholdValue
+    );
+    const evmReceipts = [configReceipt, registerReceipt];
+
     const updated = stateStore.update((draft) => {
       const idx = draft.invariants.findIndex((inv) => inv.id === id);
       if (idx === -1) return null;
-      const target = draft.invariants[idx]!;
-      const next = updateInvariantEnforcementMode(target, parsed.data);
+      const next = {
+        ...nextCandidate,
+        hookContractAddress: deployedAddresses.hookAddress,
+        evmReceipts,
+      };
       draft.invariants[idx] = next;
       return next;
     });
@@ -375,15 +637,29 @@ export function createApp(options?: CreateAppOptions) {
       target: updated.id,
       severity: updated.enforcementMode === "HARD_REVERT" ? "info" : "medium",
       outcome: "recorded",
-      summary: `Updated firewall rule ${updated.id} -> mode=${updated.enforcementMode}, active=${updated.active}.`,
+      summary: `Updated firewall rule ${updated.id} -> mode=${updated.enforcementMode}, active=${updated.active} (EVM tx=${configReceipt.txHash.slice(0, 12)}…).`,
       metadata: {
         ruleId: updated.id,
         enforcementMode: updated.enforcementMode,
         active: updated.active,
+        configTxHash: configReceipt.txHash,
+        registerTxHash: registerReceipt.txHash,
       },
     });
 
-    return c.json(okResponse({ invariant: updated, state: hydrateState() }));
+    eventBus.emit({
+      topic: "invariant.updated",
+      severity: updated.enforcementMode === "HARD_REVERT" && updated.active ? "info" : "warn",
+      summary: `Rule ${updated.id} -> ${updated.enforcementMode} (${updated.active ? "ACTIVE" : "PAUSED"})`,
+      payload: {
+        ruleId: updated.id,
+        enforcementMode: updated.enforcementMode,
+        active: updated.active,
+        txHash: configReceipt.txHash,
+      },
+    });
+
+    return c.json(okResponse({ invariant: updated, evmReceipts, state: hydrateState() }));
   });
 
   app.post("/api/upgrades/:id/evaluate", async (c) => {
@@ -431,6 +707,17 @@ export function createApp(options?: CreateAppOptions) {
       },
     });
 
+    eventBus.emit({
+      topic: "upgrade.evaluated",
+      severity: evaluation.certificate.decision === "APPROVED" ? "info" : "critical",
+      summary: `Upgrade ${proposal.code}: ${evaluation.certificate.decision} (${evaluation.certificate.certificateId})`,
+      payload: {
+        upgradeId: proposal.id,
+        decision: evaluation.certificate.decision,
+        certificateId: evaluation.certificate.certificateId,
+      },
+    });
+
     return c.json(
       okResponse({
         upgrade: evaluation.proposal,
@@ -440,7 +727,7 @@ export function createApp(options?: CreateAppOptions) {
     );
   });
 
-  app.post("/api/playbooks/:id/execute", (c) => {
+  app.post("/api/playbooks/:id/execute", async (c) => {
     const id = c.req.param("id");
     const current = stateStore.getState();
     const playbook = current.playbooks.find(
@@ -472,16 +759,30 @@ export function createApp(options?: CreateAppOptions) {
       executedAt: now,
     });
 
+    const deployedAddresses = await evmBridge.getDeployedAddresses();
     const batch = buildEmergencySafeBatch({
       playbook,
       incidentHash,
+      targetAddress: deployedAddresses.hookAddress,
     });
+
+    // Execute real emergencyPause + crisis threshold lock on embedded EVM
+    const pauseReceipt = await evmBridge.emergencyPauseOnEvm(incidentHash);
+    const tightenReceipt = await evmBridge.syncHookConfigOnEvm({
+      maxBlockOutflowBps: 250,
+      maxOracleDeviationBps: 100,
+      minCollateralRatioBps: 12000,
+      enforcementMode: "HARD_REVERT",
+    });
+    const onChainConfig = await evmBridge.readHookConfig();
+    const evmReceipts = [pauseReceipt, tightenReceipt];
 
     const updatedPlaybook = stateStore.update((draft) => {
       const idx = draft.playbooks.findIndex((p) => p.id === playbook.id);
       if (idx === -1) return null;
       const next = {
         ...draft.playbooks[idx]!,
+        targetContract: deployedAddresses.hookAddress,
         status: "EXECUTED" as const,
         executedAt: now,
         executedForShock: draft.twin.activeShock,
@@ -489,6 +790,8 @@ export function createApp(options?: CreateAppOptions) {
         safeBatchTxHash: batch.batchTxHash,
         safeBatchCalls: batch.calls,
         rescueSimulationSummary: batch.rescueSummary,
+        evmReceipt: pauseReceipt,
+        onChainPaused: onChainConfig.paused,
       };
       draft.playbooks[idx] = next;
       return next;
@@ -504,17 +807,203 @@ export function createApp(options?: CreateAppOptions) {
       target: updatedPlaybook.code,
       severity: "critical",
       outcome: "approved",
-      summary: `Executed ${updatedPlaybook.code}: ${updatedPlaybook.name} (${batch.calls.length} encoded Safe batch calls, rescue $${(updatedPlaybook.whitehatRescueUsd / 1e6).toFixed(2)}M).`,
+      summary: `Executed ${updatedPlaybook.code}: ${updatedPlaybook.name} (${batch.calls.length} encoded Safe batch calls, on-chain paused=${onChainConfig.paused}, tx=${pauseReceipt.txHash.slice(0, 12)}…).`,
       metadata: {
         playbookId: updatedPlaybook.id,
         safeBatchTxHash: batch.batchTxHash,
         callCount: batch.calls.length,
         shockContext: current.twin.activeShock,
         latestRunId,
+        onChainPaused: onChainConfig.paused,
+        pauseTxHash: pauseReceipt.txHash,
+        pauseGasUsed: pauseReceipt.gasUsed,
       },
     });
 
-    return c.json(okResponse({ playbook: updatedPlaybook, state: hydrateState() }));
+    eventBus.emit({
+      topic: "playbook.executed",
+      severity: "critical",
+      summary: `Executed ${updatedPlaybook.code} — on-chain emergencyPause confirmed (paused=${onChainConfig.paused})`,
+      payload: {
+        playbookId: updatedPlaybook.id,
+        onChainPaused: onChainConfig.paused,
+        txHash: pauseReceipt.txHash,
+      },
+    });
+
+    return c.json(
+      okResponse({
+        playbook: updatedPlaybook,
+        evmReceipt: pauseReceipt,
+        evmReceipts,
+        onChainPaused: onChainConfig.paused,
+        state: hydrateState(),
+      })
+    );
+  });
+
+  app.post("/api/analyze/solidity", async (c) => {
+    const raw = await c.req.json().catch(() => null);
+    const parsed = AnalyzeSoliditySchema.safeParse(raw);
+    if (!parsed.success) {
+      return c.json(
+        errResponse(`Invalid Solidity analyze payload: ${parsed.error.issues[0]?.message ?? "invalid input"}`),
+        400
+      );
+    }
+
+    const report = await analyzeCustomSolidity(parsed.data);
+
+    recordAudit({
+      actor: "auditor:solc-engine",
+      action: "solidity.analyzed",
+      target: report.contractName,
+      severity:
+        report.riskScore >= 60 ? "critical" : report.riskScore >= 25 ? "medium" : "info",
+      outcome: report.compileErrors.length > 0 ? "blocked" : "recorded",
+      summary: `Compiled & audited ${report.contractName} (solc ${report.compilerVersion}): ${report.findings.length} finding(s), risk=${report.riskScore}/100, bytecode=${report.bytecodeSizeBytes}B, aiMode=${report.aiMode}.`,
+      metadata: {
+        contractName: report.contractName,
+        riskScore: report.riskScore,
+        findingsCount: report.findings.length,
+        compileErrors: report.compileErrors.length,
+        bytecodeSizeBytes: report.bytecodeSizeBytes,
+      },
+    });
+
+    eventBus.emit({
+      topic: "solidity.audited",
+      severity: report.riskScore >= 60 ? "critical" : report.riskScore >= 25 ? "warn" : "info",
+      summary: `Audited ${report.contractName}: risk ${report.riskScore}/100 (${report.findings.length} findings)`,
+      payload: {
+        contractName: report.contractName,
+        riskScore: report.riskScore,
+        findingsCount: report.findings.length,
+      },
+    });
+
+    return c.json(okResponse(report));
+  });
+
+  app.post("/api/analyze/address", async (c) => {
+    const raw = await c.req.json().catch(() => null);
+    const parsed = AnalyzeAddressSchema.safeParse(raw);
+    if (!parsed.success) {
+      return c.json(
+        errResponse(`Invalid address payload: ${parsed.error.issues[0]?.message ?? "invalid address"}`),
+        400
+      );
+    }
+
+    const report = await inspectAddressBytecode(
+      parsed.data.address as AddressHex,
+      parsed.data.rpcUrl
+    );
+
+    recordAudit({
+      actor: "auditor:rpc-inspector",
+      action: "address.inspected",
+      target: report.address,
+      severity: report.riskFlags.length > 0 ? "medium" : "info",
+      outcome: "recorded",
+      summary: `Inspected ${report.address} via ${report.rpcUrl} (connected=${report.connected}, bytes=${report.bytecodeSizeBytes}, flags=${report.riskFlags.length}).`,
+      metadata: {
+        address: report.address,
+        connected: report.connected,
+        bytecodeSizeBytes: report.bytecodeSizeBytes,
+        riskFlagsCount: report.riskFlags.length,
+      },
+    });
+
+    eventBus.emit({
+      topic: "address.inspected",
+      severity: report.riskFlags.length > 0 ? "warn" : "info",
+      summary: `Bytecode check ${report.address.slice(0, 10)}… (${report.connected ? `${report.bytecodeSizeBytes}B` : "offline"})`,
+      payload: {
+        address: report.address,
+        connected: report.connected,
+        bytecodeSizeBytes: report.bytecodeSizeBytes,
+      },
+    });
+
+    return c.json(okResponse(report));
+  });
+
+  app.post("/api/cross-os/verify-tx", async (c) => {
+    const raw = await c.req.json().catch(() => null);
+    const parsed = CrossOsVerifyTxSchema.safeParse(raw);
+    if (!parsed.success) {
+      return c.json(
+        errResponse(`Invalid cross-OS verify-tx payload: ${parsed.error.issues[0]?.message ?? "invalid input"}`),
+        400
+      );
+    }
+
+    const { originOs, target, tvlUsd, outflowUsd } = parsed.data;
+    const oracleDeviationBps = parsed.data.oracleDeviationBps ?? 25;
+    const postCollateralRatioBps = parsed.data.postCollateralRatioBps ?? 12800;
+
+    const deployed = await evmBridge.getDeployedAddresses();
+    const hookConfig = await evmBridge.readHookConfig();
+    const evmReceipt = await evmBridge.checkAndGuardOnEvm(
+      tvlUsd,
+      outflowUsd,
+      oracleDeviationBps,
+      postCollateralRatioBps
+    );
+
+    let safe = true;
+    let blocked = false;
+    let reason = `Cleared by InvariantCircuitBreakerHook (${hookConfig.enforcementModeLabel} mode, gas=${evmReceipt.gasUsed}).`;
+
+    if (evmReceipt.status === "REVERTED") {
+      safe = false;
+      blocked = true;
+      reason = `Blocked by on-chain revert: ${evmReceipt.decodedError ?? "REVERTED"}${
+        evmReceipt.decodedErrorArgs?.length ? `(${evmReceipt.decodedErrorArgs.join(", ")})` : ""
+      }`;
+    } else if (Array.isArray(evmReceipt.returnData) && evmReceipt.returnData[0] === false) {
+      safe = false;
+      blocked = true;
+      reason = `Violated invariant on-chain (${hookConfig.enforcementModeLabel} mode): rule=${String(
+        evmReceipt.returnData[1] ?? "UNKNOWN"
+      )}`;
+    }
+
+    const result: CrossOsVerifyTxResult = {
+      safe,
+      blocked,
+      originOs,
+      target,
+      reason,
+      hookAddress: deployed.hookAddress,
+      evmReceipt,
+    };
+
+    recordAudit({
+      actor: `cross-os:${originOs}`,
+      action: "cross_os.verify_tx",
+      target: target ?? deployed.hookAddress,
+      severity: blocked ? "high" : "info",
+      outcome: blocked ? "blocked" : "approved",
+      summary: `Cross-OS pre-flight from ${originOs}: safe=${safe}, blocked=${blocked}, outflow=$${outflowUsd.toLocaleString()}/$${tvlUsd.toLocaleString()} (${reason}).`,
+      metadata: {
+        originOs,
+        safe,
+        blocked,
+        txHash: evmReceipt.txHash,
+        gasUsed: evmReceipt.gasUsed,
+      },
+    });
+
+    eventBus.emit({
+      topic: "cross_os.verify_tx",
+      severity: blocked ? "warn" : "info",
+      summary: `Cross-OS tx from ${originOs}: ${blocked ? "BLOCKED" : "SAFE"}`,
+      payload: { originOs, safe, blocked, txHash: evmReceipt.txHash },
+    });
+
+    return c.json(okResponse(result));
   });
 
   app.get("/api/audit", (c) => {

@@ -692,3 +692,46 @@ export function executeRedTeamSwarm(input: {
 
   return { run, findings, updatedInvariantStats };
 }
+
+export interface EvmGuardCallParams {
+  tvlUsd: number;
+  outflowUsd: number;
+  oracleDeviationBps: number;
+  postCollateralRatioBps: number;
+}
+
+export function buildEvmGuardParamsForFinding(
+  finding: ExploitFinding,
+  tvlUsd = 84_500_000
+): EvmGuardCallParams {
+  switch (finding.agentId) {
+    case "flash_loan_arb":
+      return {
+        tvlUsd,
+        outflowUsd: Math.max(finding.potentialDrainUsd, Math.round(tvlUsd * 0.08)),
+        oracleDeviationBps: 45,
+        postCollateralRatioBps: 12800,
+      };
+    case "oracle_manipulator":
+      return {
+        tvlUsd,
+        outflowUsd: 2_000_000,
+        oracleDeviationBps: 410,
+        postCollateralRatioBps: 12400,
+      };
+    case "rounding_reentrancy":
+      return {
+        tvlUsd,
+        outflowUsd: 1_500_000,
+        oracleDeviationBps: 30,
+        postCollateralRatioBps: 10840,
+      };
+    case "governance_raider":
+      return {
+        tvlUsd,
+        outflowUsd: Math.max(finding.potentialDrainUsd, Math.round(tvlUsd * 0.09)),
+        oracleDeviationBps: 110,
+        postCollateralRatioBps: 11800,
+      };
+  }
+}
